@@ -2311,25 +2311,16 @@ internal static class CreatureLevelManager
             return search.EffectiveModifiers;
         }
 
-        List<Dictionary<string, ModifierDefinition>> layers = new();
-        foreach (LevelRuleCandidate candidate in search.Candidates)
-        {
-            LevelDefinition rule = candidate.Definition;
-            if (rule.ModifiersCleared)
-            {
-                break;
-            }
-
-            if (rule.Modifiers is { Count: > 0 })
-            {
-                layers.Add(rule.Modifiers);
-            }
-        }
-
+        // Candidates are most specific first. A clear cuts off all lower-priority inheritance.
+        var candidates = search.Candidates;
+        int firstClear = candidates.FindIndex(static candidate => candidate.Definition.ModifiersCleared);
+        int inheritedCount = firstClear < 0 ? candidates.Count : firstClear;
         Dictionary<string, ModifierDefinition> effective = new(StringComparer.OrdinalIgnoreCase);
-        for (int index = layers.Count - 1; index >= 0; index--)
+        for (int index = inheritedCount - 1; index >= 0; index--)
         {
-            foreach (KeyValuePair<string, ModifierDefinition> entry in layers[index])
+            var modifiers = candidates[index].Definition.Modifiers;
+            if (modifiers == null) continue;
+            foreach (KeyValuePair<string, ModifierDefinition> entry in modifiers)
             {
                 if (entry.Value == null)
                 {

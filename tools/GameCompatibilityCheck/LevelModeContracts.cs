@@ -651,6 +651,34 @@ Bonemass:
             Select("OverlayEnforcerModifiers", overlayArgs);
             Require(overlay.Count == 1 && Chance(overlay["fire"]!) == 50 && (bool)overlayArgs[2]!,
                 "leader clear blocks fallback but a more specific rule can restore one effect");
+
+            IDictionary OrdinaryModifiers(string yaml)
+            {
+                parsed[0] = yaml;
+                Require((bool)parse.DeclaringType.GetMethod("TryReadRuleFile", Static)!.Invoke(null, parsed)!, "parse ordinary modifier inheritance");
+                Levels.GetMethod("Load", Static)!.Invoke(null, new[] { parsed[2] });
+                SetContext(boss: false, enforcer: false);
+                return (IDictionary)Select("GetEffectiveModifierDefinitions", Select("GetRuleSearch", character, full))!;
+            }
+            float? Power(object value) => (float?)value.GetType().GetProperty("Power")!.GetValue(value);
+            const string inheritedModifiers = "Global: {modifiers: {fire: '8, 0.2', frost: 7}}\n";
+            var inherited = OrdinaryModifiers(inheritedModifiers + "Swamp: {modifiers: {fire: 20}}\nBonemass: {modifiers: {}}\n");
+            Require(inherited.Count == 2 && Chance(inherited["fire"]!) == 20 && Power(inherited["fire"]!) == 0.2f &&
+                    Chance(inherited["frost"]!) == 7, "partial fields and empty maps inherit independently");
+            Require(ReferenceEquals(inherited, Select("GetEffectiveModifierDefinitions", Select("GetRuleSearch", character, full))),
+                "same rule search reuses its resolved modifier table");
+            inherited["fire"]!.GetType().GetProperty("Power")!.SetValue(inherited["fire"], 9f);
+            SetContext(boss: false, enforcer: false);
+            var fresh = (IDictionary)Select("GetEffectiveModifierDefinitions", Select("GetRuleSearch", character, full))!;
+            Require(Power(fresh["fire"]!) == 0.2f, "resolved modifier mutation cannot alter source rules");
+            var cleared = OrdinaryModifiers(inheritedModifiers + "Swamp: {modifiers: []}\nBonemass: {modifiers: {fire: 40}}\n");
+            Require(cleared.Count == 1 && Chance(cleared["fire"]!) == 40 && Power(cleared["fire"]!) == null,
+                "ordinary clear blocks lower fields while a more specific rule restores only explicit fields");
+            Require(OrdinaryModifiers(inheritedModifiers + "Bonemass: {modifiers: []}\n").Count == 0,
+                "highest priority clear removes all inherited modifiers");
+            var disabled = OrdinaryModifiers(inheritedModifiers + "Bonemass: {modifiers: {fire: 0}}\n");
+            Require(disabled.Count == 2 && Chance(disabled["fire"]!) == 0 && Power(disabled["fire"]!) == 0.2f,
+                "zero chance disables an inherited modifier without removing its other fields");
         }
         finally
         {
