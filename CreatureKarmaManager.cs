@@ -393,8 +393,7 @@ internal static class CreatureKarmaManager
         EnforcerPlayerPresenceIds.Clear();
         StaleTrackedEnforcerIds.Clear();
         AbandonedEnforcerIds.Clear();
-        EnforcerBootstrapScanBuffer.Clear();
-        EnforcerBootstrapPrefabNames.Clear();
+        ResetEnforcerBootstrapScan();
         TrackedBossZdoIds.Clear();
         BlockerQueryBuffers.Clear();
         ReportedBlockerZdoIds.Clear();
@@ -415,11 +414,6 @@ internal static class CreatureKarmaManager
         NextSummonCheckTime = 0f;
         NextEnforcerAbandonmentCheckTime = 0f;
         LastEnforcerAbandonmentDespawnSeconds = -1;
-        EnforcerBootstrapScanPending = true;
-        EnforcerBootstrapScanInitialized = false;
-        EnforcerBootstrapPrefabPosition = 0;
-        EnforcerBootstrapZdoScanIndex = 0;
-        EnforcerBootstrapRestoredCount = 0;
         NextSectorPruneTime = 0f;
         NextSectorCapacityWarningTime = 0f;
         NextKarmaStatusRequestTime = 0f;
