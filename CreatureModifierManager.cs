@@ -4739,7 +4739,7 @@ internal static class CreatureModifierManager
 
     private static void PlayDeathwardTriggerEffectsLocal(Vector3 position, bool networked = false)
     {
-        PlayConfiguredEffectsLocal(position, DeathwardTriggerEffectPrefab, MissingDeathwardEffectPrefabs, "Deathward", networked);
+        PlayFixedTriggerEffectLocal(position, DeathwardTriggerEffectPrefab, MissingDeathwardEffectPrefabs, "Deathward", networked);
     }
 
     private static void ApplyReapingFeedbackLocal(
@@ -4759,7 +4759,7 @@ internal static class CreatureModifierManager
             }
         }
 
-        PlayConfiguredEffectsLocal(position, ReapingTriggerEffectPrefab, MissingReapingEffectPrefabs, "Reaping", networked);
+        PlayFixedTriggerEffectLocal(position, ReapingTriggerEffectPrefab, MissingReapingEffectPrefabs, "Reaping", networked);
     }
 
     private static void ScheduleReapingPhysicsSync()
@@ -4805,43 +4805,26 @@ internal static class CreatureModifierManager
         }
     }
 
-    private static void PlayConfiguredEffectsLocal(
+    private static void PlayFixedTriggerEffectLocal(
         Vector3 position,
-        string prefabNames,
+        string prefabName,
         HashSet<string> missingPrefabs,
         string effectOwner,
         bool networked = false)
     {
-        if (prefabNames.Length == 0 ||
-            string.Equals(prefabNames, "none", StringComparison.OrdinalIgnoreCase) ||
-            ZNetScene.instance == null ||
-            !IsEffectWithinPlaybackRange(position))
+        if (ZNetScene.instance == null || !IsEffectWithinPlaybackRange(position))
         {
             return;
         }
 
-        HashSet<string> played = new(StringComparer.OrdinalIgnoreCase);
-        foreach (string token in prefabNames.Split(','))
+        GameObject prefab = ZNetScene.instance.GetPrefab(prefabName);
+        if (prefab != null)
         {
-            string prefabName = token.Trim();
-            if (prefabName.Length == 0 ||
-                string.Equals(prefabName, "none", StringComparison.OrdinalIgnoreCase) ||
-                !played.Add(prefabName))
-            {
-                continue;
-            }
-
-            GameObject prefab = ZNetScene.instance.GetPrefab(prefabName);
-            if (prefab != null)
-            {
-                InstantiateModifierEffect(prefab, prefabName, position, Quaternion.identity, networked);
-                continue;
-            }
-
-            if (missingPrefabs.Add(prefabName))
-            {
-                CreatureManagerPlugin.Log.LogWarning($"{effectOwner} trigger effect prefab '{prefabName}' was not found.");
-            }
+            InstantiateModifierEffect(prefab, prefabName, position, Quaternion.identity, networked);
+        }
+        else if (missingPrefabs.Add(prefabName))
+        {
+            CreatureManagerPlugin.Log.LogWarning($"{effectOwner} trigger effect prefab '{prefabName}' was not found.");
         }
     }
 

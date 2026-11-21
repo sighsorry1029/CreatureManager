@@ -95,7 +95,7 @@ internal static class ModifierEffectContracts
             using var module = ModuleDefinition.ReadModule(plugin.Location);
             var type = module.GetType(modifiers.FullName);
             foreach (string caller in new[] { "PlayVortexHitEffectsLocal", "PlayReflectionEffectsLocal",
-                         "PlayBlinkStartEffectLocal", "PlayConfiguredEffectsLocal" })
+                         "PlayBlinkStartEffectLocal", "PlayFixedTriggerEffectLocal" })
             {
                 var calls = type.Methods.Single(m => m.Name == caller).Body.Instructions
                     .Select(i => i.Operand).OfType<MethodReference>().ToArray();
