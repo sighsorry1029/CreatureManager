@@ -280,9 +280,10 @@ internal static class ManagedContracts
     {
         var keys = (HashSet<int>)modifiers.GetField("ModifierStateKeyHashes", Static)!.GetValue(null)!;
         int applied = "CreatureManager_ModifiersApplied".GetStableHashCode();
-        int[] sample = keys.Where(k => k != applied).OrderBy(k => k).Take(6).ToArray();
+        int[] sample = keys.Where(k => k != applied).OrderBy(k => k).Take(7).ToArray();
         var id = new ZDOID(987654321L, 123u);
         // Original 1.0 data collection API; direct setters avoid world/revision machinery in this fixture.
+        ZDOExtraData.Set(id, sample[6], 0f);
         ZDOExtraData.Set(id, sample[0], 1.25f);
         ZDOExtraData.Set(id, sample[1], new Vector3(1, 2, 3));
         ZDOExtraData.Set(id, sample[2], Quaternion.identity);
@@ -291,28 +292,21 @@ internal static class ManagedContracts
         ZDOExtraData.Set(id, sample[4], "한글 snapshot");
         ZDOExtraData.Set(id, sample[5], new byte[] { 0, 1, 255 });
         ZDOExtraData.Set(id, "foreign.mod".GetStableHashCode(), 999f);
-        ZDOExtraData.GetData(id, out var floats, out var vectors, out var quats, out var ints, out var longs, out var strings, out var bytes, out _);
-        ZPackage package = new();
-        package.Write(2);
-        Write(modifiers, package, floats, (p, x) => p.Write(x));
-        Write(modifiers, package, vectors, (p, x) => p.Write(x));
-        Write(modifiers, package, quats, (p, x) => p.Write(x));
-        Write(modifiers, package, ints, (p, x) => p.Write(x));
-        Write(modifiers, package, longs, (p, x) => p.Write(x));
-        Write(modifiers, package, strings, (p, x) => p.Write(x));
-        Write(modifiers, package, bytes, (p, x) => p.Write(x));
+        string encoded = (string)modifiers.GetMethod("SerializeModifierState", Static)!.Invoke(null, new object[] { id })!;
+        ZPackage package = new(Convert.FromBase64String(encoded));
         MethodInfo read = modifiers.GetMethod("TryDeserializeModifierState", Static)!;
-        object?[] args = { Convert.ToBase64String(package.GetArray()), null, null };
+        object?[] args = { encoded, null, null };
         Require((bool)read.Invoke(null, args)!, "Snapshot v2 accepted: " + args[2]);
         object snapshot = args[1]!;
         var decodedFloats = (List<KeyValuePair<int, float>>)snapshot.GetType().GetProperty("Floats", Instance)!.GetValue(snapshot)!;
-        Require(decodedFloats.Count == 1 && decodedFloats[0].Value == 1.25f, "Snapshot allowlist excludes foreign data");
+        Require(decodedFloats.Count == 2 && decodedFloats.All(pair => keys.Contains(pair.Key)), "Snapshot allowlist excludes foreign data");
         foreach (string invalid in new[] { "not base64", Convert.ToBase64String(package.GetArray().Concat(new byte[] { 1 }).ToArray()), Convert.ToBase64String(new byte[] { 1, 0, 0, 0 }) })
             Require(!(bool)read.Invoke(null, new object?[] { invalid, null, null })!, "Malformed/old/trailing snapshot rejected");
         // Independently inspect all seven typed sections and counts in their persisted order.
         package.SetPos(0);
         Require(package.ReadInt() == 2, "Snapshot version preserved");
-        Require(package.ReadInt() == 1 && package.ReadInt() == sample[0] && package.ReadSingle() == 1.25f, "Float section");
+        Require(package.ReadInt() == 2 && package.ReadInt() == sample[0] && package.ReadSingle() == 1.25f &&
+                package.ReadInt() == sample[6] && package.ReadSingle() == 0f, "Float section keeps sorted keys and explicit zero");
         Require(package.ReadInt() == 1 && package.ReadInt() == sample[1] && package.ReadVector3() == new Vector3(1, 2, 3), "Vector section");
         Require(package.ReadInt() == 1 && package.ReadInt() == sample[2] && package.ReadQuaternion() == Quaternion.identity, "Quaternion section");
         Require(package.ReadInt() == 1 && package.ReadInt() == applied && package.ReadInt() == 1, "Int section");
@@ -320,10 +314,25 @@ internal static class ManagedContracts
         Require(package.ReadInt() == 1 && package.ReadInt() == sample[4] && package.ReadString() == "한글 snapshot", "String section");
         Require(package.ReadInt() == 1 && package.ReadInt() == sample[5] && package.ReadByteArray().SequenceEqual(new byte[] { 0, 1, 255 }), "Byte-array section");
         Require(package.GetPos() == package.Size(), "No trailing snapshot bytes");
-    }
 
-    private static void Write<T>(Type modifiers, ZPackage package, IEnumerable<KeyValuePair<int, T>> entries, Action<ZPackage, T> writer) =>
-        modifiers.GetMethod("WriteModifierStateEntries", Static)!.MakeGenericMethod(typeof(T)).Invoke(null, new object[] { package, entries, writer });
+        // A numeric-only destination needs no scene/dirty-sector writes. Clearing it
+        // must not synthesize empty string/blob entries or delete another mod's keys.
+        var dest = (ZDO)FormatterServices.GetUninitializedObject(typeof(ZDO));
+        dest.m_uid = new ZDOID(987654321L, 124u);
+        int foreign = "foreign.mod".GetStableHashCode();
+        ZDOExtraData.Set(dest.m_uid, sample[6], 2f);
+        ZDOExtraData.Set(dest.m_uid, sample[0], 0f);
+        ZDOExtraData.Set(dest.m_uid, applied, 1);
+        ZDOExtraData.Set(dest.m_uid, foreign, 999f);
+        ZDOExtraData.Set(dest.m_uid, foreign, "keep");
+        modifiers.GetMethod("ClearSerializedModifierState", Static)!.Invoke(null, new object[] { dest });
+        Require(!ZDOExtraData.GetFloat(dest.m_uid, sample[0], out _) && !ZDOExtraData.GetFloat(dest.m_uid, sample[6], out _) &&
+                !ZDOExtraData.GetInt(dest.m_uid, applied, out _), "Restore clears all existing numeric modifier fields");
+        Require(ZDOExtraData.GetFloat(dest.m_uid, foreign, out float kept) && kept == 999f &&
+                ZDOExtraData.GetString(dest.m_uid, foreign, out string text) && text == "keep" &&
+                !ZDOExtraData.GetString(dest.m_uid, applied, out _) && !ZDOExtraData.GetByteArray(dest.m_uid, applied, out _),
+            "Restore preserves foreign values and absent fields");
+    }
 
     private static void Require(bool condition, string label)
     {

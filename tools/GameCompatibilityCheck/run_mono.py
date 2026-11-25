@@ -28,6 +28,20 @@ mono.mono_set_assemblies_path(os.pathsep.join(map(str, (managed, core, plugin.pa
 domain = mono.mono_jit_init_version(b"CreatureManagerCompatibilityCheck", b"v4.0.30319")
 if not domain:
     raise SystemExit("Could not initialize game Mono")
+
+# ZDO's 1.0.30 static initializer asks Unity for the Euler angles of identity.
+# The offline runner has no UnityPlayer. Model only that input and fail any other use.
+unexpected_rotation = None
+@ctypes.CFUNCTYPE(None, ctypes.POINTER(ctypes.c_float), ctypes.POINTER(ctypes.c_float))
+def identity_euler(rotation, angles):
+    global unexpected_rotation
+    if rotation[:4] != [0.0, 0.0, 0.0, 1.0]:
+        unexpected_rotation = rotation[:4]
+    angles[0] = angles[1] = angles[2] = 0.0
+
+mono.mono_add_internal_call.argtypes = [ctypes.c_char_p, ctypes.c_void_p]
+mono.mono_add_internal_call.restype = None
+mono.mono_add_internal_call(b"UnityEngine.Quaternion::Internal_ToEulerRad_Injected", identity_euler)
 assembly = mono.mono_domain_assembly_open(domain, str(runner).encode())
 if not assembly:
     raise SystemExit("Could not load compatibility check assembly")
@@ -35,4 +49,7 @@ args = [str(runner).encode(), str(plugin).encode(), str(managed).encode(), str(c
 if len(sys.argv) == 5:
     args.append(str(Path(sys.argv[4]).resolve()).encode())
 argv = (ctypes.c_char_p * len(args))(*args)
-raise SystemExit(mono.mono_jit_exec(domain, assembly, len(args), argv))
+result = mono.mono_jit_exec(domain, assembly, len(args), argv)
+if unexpected_rotation is not None:
+    raise SystemExit(f"Offline Euler fixture received a non-identity rotation: {unexpected_rotation}")
+raise SystemExit(result)

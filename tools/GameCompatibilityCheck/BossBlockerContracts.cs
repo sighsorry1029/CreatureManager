@@ -83,6 +83,7 @@ internal static class BossBlockerContracts
             CheckBootstrapAndToggles();
             CheckRegionAndDeaths();
             CheckNestedAndFailedQueries();
+            CheckAbandonedBossCount();
         }
         finally
         {
@@ -90,6 +91,42 @@ internal static class BossBlockerContracts
         }
         System.Console.WriteLine("Boss blocker contracts passed: unloaded saved bosses, ExceptLevel/KarmaLevelOnly, delayed prefab/duplicate observation, owner changes, bounded bootstrap, clone/dirty/Off-On discovery, region union/realm, last-vs-second boss, dead/missing data, Enforcer classification and loaded/tracked deduplication. Production bodies with native/world/query boundaries substituted; no network or Unity scene.");
     }
+
+    private static readonly ZoneSystem Zones = Uninitialized<ZoneSystem>();
+    private static float ActiveBossCount;
+    private static int BossCountWrites;
+
+    private static void CheckAbandonedBossCount()
+    {
+        ZDO boss = NewZdo("Bonemass", Vector3.zero);
+        foreach (float initial in new[] { 3f, 0f })
+        {
+            ActiveBossCount = initial;
+            BossCountWrites = 0;
+            SetBool(boss, "bosscount".GetStableHashCode(), true);
+            Call("ClearActiveBossCountBeforeDespawn", boss);
+            Call("ClearActiveBossCountBeforeDespawn", boss);
+            Require(ActiveBossCount == Math.Max(0f, initial - 1f) && BossCountWrites == 1 && !boss.GetBool("bosscount"),
+                "counted despawn decrements only the active boss key, once, with a zero floor");
+        }
+    }
+
+    private static ZoneSystem GetZones() => Zones;
+    private static bool ReadBossCount(ZoneSystem _, GlobalKeys key, out float value)
+    {
+        Require(key.ToString() == "activeBosses", "read runtime activeBosses key");
+        value = ActiveBossCount;
+        return true;
+    }
+
+    private static void WriteBossCount(ZoneSystem _, GlobalKeys key, float value)
+    {
+        Require(key.ToString() == "activeBosses", "write runtime activeBosses key");
+        ActiveBossCount = value;
+        BossCountWrites++;
+    }
+
+    private static void SetZdoFlag(ZDO zdo, string name, bool value) => SetBool(zdo, name.GetStableHashCode(), value);
 
     private static void CheckStoredBosses()
     {
@@ -300,6 +337,11 @@ internal static class BossBlockerContracts
                     "get_instance" => nameof(GetManager), "GetZDO" => nameof(GetZdo), "FindSectorObjects" => nameof(FindRegion),
                     "GetAllZDOsWithPrefabIterative" => nameof(FindSlice), _ => null
                 }
+                : source.Name == "ClearActiveBossCountBeforeDespawn" && type == "ZoneSystem" ? method.Name switch
+                {
+                    "get_instance" => nameof(GetZones), "GetGlobalKey" => nameof(ReadBossCount), "SetGlobalKey" => nameof(WriteBossCount), _ => null
+                }
+                : source.Name == "ClearActiveBossCountBeforeDespawn" && type == "ZDO" && method.Name == "Set" ? nameof(SetZdoFlag)
                 : type == "ZNetScene" ? method.Name switch { "get_instance" => nameof(GetScene), "GetPrefab" => nameof(GetPrefab), _ => null }
                 : type == "UnityEngine.GameObject" ? method.Name switch { "GetComponent" => nameof(GetCharacter), "TryGetComponent" => nameof(TryGetCharacter), _ => null }
                 : type == "UnityEngine.Component" && method.Name == "get_transform" ? nameof(GetTransform)

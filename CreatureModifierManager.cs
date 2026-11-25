@@ -2778,18 +2778,7 @@ internal static class CreatureModifierManager
                 return string.Empty;
             }
 
-            ZPackage package = new();
-            package.Write(ModifierStateSnapshotVersion);
-            ZDOExtraData.GetData(zdo.m_uid, out var floats, out var vectors, out var quaternions,
-                out var ints, out var longs, out var strings, out var byteArrays, out _);
-            WriteModifierStateEntries(package, floats, static (pkg, value) => pkg.Write(value));
-            WriteModifierStateEntries(package, vectors, static (pkg, value) => pkg.Write(value));
-            WriteModifierStateEntries(package, quaternions, static (pkg, value) => pkg.Write(value));
-            WriteModifierStateEntries(package, ints, static (pkg, value) => pkg.Write(value));
-            WriteModifierStateEntries(package, longs, static (pkg, value) => pkg.Write(value));
-            WriteModifierStateEntries(package, strings, static (pkg, value) => pkg.Write(value));
-            WriteModifierStateEntries(package, byteArrays, static (pkg, value) => pkg.Write(value));
-            return Convert.ToBase64String(package.GetArray());
+            return SerializeModifierState(zdo.m_uid);
         }
         catch (Exception ex)
         {
@@ -2881,15 +2870,35 @@ internal static class CreatureModifierManager
         ApplyRuntimeModifierStats(character, zdo);
     }
 
+    private static string SerializeModifierState(ZDOID id)
+    {
+        ZPackage package = new();
+        package.Write(ModifierStateSnapshotVersion);
+        WriteModifierStateEntries<float>(package, id, ZDOExtraData.GetFloat, static (pkg, value) => pkg.Write(value));
+        WriteModifierStateEntries<Vector3>(package, id, ZDOExtraData.GetVec3, static (pkg, value) => pkg.Write(value));
+        WriteModifierStateEntries<Quaternion>(package, id, ZDOExtraData.GetQuaternion, static (pkg, value) => pkg.Write(value));
+        WriteModifierStateEntries<int>(package, id, ZDOExtraData.GetInt, static (pkg, value) => pkg.Write(value));
+        WriteModifierStateEntries<long>(package, id, ZDOExtraData.GetLong, static (pkg, value) => pkg.Write(value));
+        WriteModifierStateEntries<string>(package, id, ZDOExtraData.GetString, static (pkg, value) => pkg.Write(value));
+        WriteModifierStateEntries<byte[]>(package, id, ZDOExtraData.GetByteArray, static (pkg, value) => pkg.Write(value));
+        return Convert.ToBase64String(package.GetArray());
+    }
+
+    private delegate bool TryReadZdoValue<T>(ZDOID id, int key, out T value);
+
     private static void WriteModifierStateEntries<T>(
         ZPackage package,
-        IEnumerable<KeyValuePair<int, T>> source,
+        ZDOID id,
+        TryReadZdoValue<T> readValue,
         Action<ZPackage, T> writeValue)
     {
-        List<KeyValuePair<int, T>> entries = source
-            .Where(entry => ModifierStateKeyHashes.Contains(entry.Key))
-            .OrderBy(entry => entry.Key)
-            .ToList();
+        List<KeyValuePair<int, T>> entries = new();
+        foreach (int key in ModifierStateKeyHashes)
+        {
+            if (readValue(id, key, out T value))
+                entries.Add(new KeyValuePair<int, T>(key, value));
+        }
+        entries.Sort(static (a, b) => a.Key.CompareTo(b.Key));
         package.Write(entries.Count);
         foreach (KeyValuePair<int, T> entry in entries)
         {
@@ -2982,62 +2991,18 @@ internal static class CreatureModifierManager
     private static void ClearSerializedModifierState(ZDO zdo)
     {
         ZDOID id = zdo.m_uid;
-        ZDOExtraData.GetData(id, out var floats, out var vectors, out var quaternions,
-            out var ints, out var longs, out var strings, out var byteArrays, out _);
-        foreach (int hash in floats
-                     .Where(entry => ModifierStateKeyHashes.Contains(entry.Key))
-                     .Select(entry => entry.Key)
-                     .ToArray())
+        // Iterate our own keys. The game's bulk data may be a live view of the arrays being changed.
+        foreach (int hash in ModifierStateKeyHashes)
         {
             zdo.RemoveFloat(hash);
-        }
-
-        foreach (int hash in vectors
-                     .Where(entry => ModifierStateKeyHashes.Contains(entry.Key))
-                     .Select(entry => entry.Key)
-                     .ToArray())
-        {
             zdo.RemoveVec3(hash);
-        }
-
-        foreach (int hash in quaternions
-                     .Where(entry => ModifierStateKeyHashes.Contains(entry.Key))
-                     .Select(entry => entry.Key)
-                     .ToArray())
-        {
             zdo.RemoveQuaternion(hash);
-        }
-
-        foreach (int hash in ints
-                     .Where(entry => ModifierStateKeyHashes.Contains(entry.Key))
-                     .Select(entry => entry.Key)
-                     .ToArray())
-        {
             zdo.RemoveInt(hash);
-        }
-
-        foreach (int hash in longs
-                     .Where(entry => ModifierStateKeyHashes.Contains(entry.Key))
-                     .Select(entry => entry.Key)
-                     .ToArray())
-        {
             zdo.RemoveLong(hash);
-        }
-
-        foreach (int hash in strings
-                     .Where(entry => ModifierStateKeyHashes.Contains(entry.Key))
-                     .Select(entry => entry.Key)
-                     .ToArray())
-        {
-            zdo.Set(hash, string.Empty);
-        }
-
-        foreach (int hash in byteArrays
-                     .Where(entry => ModifierStateKeyHashes.Contains(entry.Key))
-                     .Select(entry => entry.Key)
-                     .ToArray())
-        {
-            zdo.Set(hash, Array.Empty<byte>());
+            if (ZDOExtraData.GetString(id, hash, out _))
+                zdo.Set(hash, string.Empty);
+            if (ZDOExtraData.GetByteArray(id, hash, out _))
+                zdo.Set(hash, Array.Empty<byte>());
         }
     }
 

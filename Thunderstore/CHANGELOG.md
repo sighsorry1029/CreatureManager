@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.16
+
+- Update modifier capture and restore for Valheim 1.0.30. Mods that save CreatureManager modifiers can continue to restore existing snapshots in the same format.
+- Fix cleanup when an abandoned Enforcer counts as an active boss. CreatureManager now updates the active-boss counter by name so the reordered game keys in 1.0.30 cannot redirect the update to the Queen's progression key.
+- Find `Dungeon Enforcer Diagnostics` under `8 - Diagnostics`, below `7 - AI` in Configuration Manager. An existing value under `3 - Karma` carries over. The setting is local and defaults to `Off`.
+- Simplify modifier inheritance, Deathward and Reaping effect playback, and Enforcer discovery cleanup. The store README now links directly to the [user guide](https://github.com/sighsorry1029/CreatureManager/blob/main/docs/user-guide.md) and the [default YAML files](https://github.com/sighsorry1029/CreatureManager/tree/main/docs/defaults).
+
+For multiplayer, update the server and all clients to 1.3.16 together.
+
 ## 1.3.15
 
 - In `Full` and `ExceptLevel`, use `tamed` and `bloodMagicSummon` in `levels.yml` to tune companion health, damage, movement speed, and per-star growth independently of wild creatures. Place either block directly under `Global`, a group, or a prefab. Each field uses the most specific value available.

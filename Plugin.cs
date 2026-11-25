@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Timers;
@@ -20,8 +21,10 @@ namespace CreatureManager;
 public class CreatureManagerPlugin : BaseUnityPlugin
 {
     internal const string ModName = "CreatureManager";
-    internal const string ModVersion = "1.3.15";
+    internal const string ModVersion = "1.3.16";
     internal const string Author = "sighsorry";
+    private const string DiagnosticsSection = "8 - Diagnostics";
+    private const string DungeonDiagnosticsKey = "Dungeon Enforcer Diagnostics";
     internal const string ModGUID = $"{Author}.{ModName}";
     private static readonly string ConfigFileName = $"{ModGUID}.cfg";
     private static readonly string ConfigFileFullPath = Paths.ConfigPath + Path.DirectorySeparatorChar + ConfigFileName;
@@ -135,7 +138,6 @@ public class CreatureManagerPlugin : BaseUnityPlugin
             KarmaMode = config("3 - Karma", "Karma System Mode", KarmaSystemMode.KarmaLevelAndEnforcer, Ordered("Off disables Karma runtime processing without deleting stored values. KarmaLevelAndEnforcer enables both features, KarmaLevelOnly disables Enforcer summons, and EnforcerOnly tracks Karma for summons without adding Karma levels to normal spawns.", 100));
             MaximumEnforcersPerSector = config("3 - Karma", "Maximum Enforcers Per Sector", 1, Ordered("Maximum active Enforcers allowed in the same fixed 3x3 Karma neighborhood.", 90, new AcceptableValueRange<int>(1, 20)));
             DungeonEnforcerSpawnDelay = config("3 - Karma", "Dungeon Enforcer Spawn Delay (s)", 5, Ordered("Seconds between the dungeon warning and spawning an Enforcer at its reserved position. Applies to periodic and Omen summons, including their minions; outdoor summons are unchanged. 0 spawns immediately. Reservations count toward the Enforcer limit. Existing reservations keep their deadline; they are canceled if the encounter becomes invalid, Enforcers are disabled, or karma.yml is successfully reloaded. Karma cost and cooldown start only after a successful spawn.", 88, new AcceptableValueRange<int>(0, 30)));
-            DungeonEnforcerDiagnostics = config("3 - Karma", "Dungeon Enforcer Diagnostics", Toggle.Off, Ordered("Local diagnostic logging for dungeon Enforcer placement. Enable on the server/host to report location, geometry/anchor fallback, placement and reservation outcomes every 30 seconds. Counts are grouped by reason with at most three bounded samples each. Does not change spawn rules or send diagnostics over the network.", 87), synchronizedSetting: false);
             EnforcerAbandonedDespawnSeconds = config("3 - Karma", "Enforcer Abandonment Despawn Time (s)", 120, Ordered("Seconds without a living player in the fixed 64 m encounter range before the Enforcer is removed without death drops. Summoned minions remain in the world. Dungeon checks require the same interior anchor zone; distance is measured on the XZ plane. Returning players or changing this value reset active timers. Enter an integer from 0 to 1500; 0 disables the feature.", 85, new AcceptableIntegerRangeWithoutSlider(0, 1500)));
             BlockEnforcerWhileBossActive = config("3 - Karma", "Block Enforcer While Boss Is Active", Toggle.On, Ordered("If on, Enforcer summons are blocked while a non-Enforcer boss is active in the same fixed 3x3 Karma neighborhood.", 80));
             BlockKarmaGainWhileBossActive = config("3 - Karma", "Block Karma Gain While Boss Is Active", Toggle.On, Ordered("If on, creature kills do not add Karma while a non-Enforcer boss is alive in the same fixed 3x3 Karma neighborhood. Killing the last active boss can still award Karma.", 75));
@@ -154,6 +156,8 @@ public class CreatureManagerPlugin : BaseUnityPlugin
             PlayerTargetSwitchInterval = config("7 - AI", "Player Target Switch Interval (s)", 10f, Ordered("Minimum time between extra player-target attempts during combat. The first attempt waits this long; attempts run on the next normal target-search tick. Failed rolls, missing candidates and unreachable selections also consume the interval. Changing this value resets pending attempts.", 90, new AcceptableValueRange<float>(1f, 120f)));
             PlayerTargetSwitchChance = config("7 - AI", "Player Target Switch Chance (%)", 25, Ordered("Chance per extra target-selection attempt. A successful roll chooses randomly among other living, hostile players the creature can sense, then checks a path to that selection. 0 disables extra selection. Changing this value resets pending attempts.", 80, new AcceptableValueRange<int>(0, 100)));
             PlayerTargetHoldDuration = config("7 - AI", "Player Target Hold Duration (s)", 5f, Ordered("Seconds to retain a valid player chosen by Player Target Switching. Expiry is processed on the next normal target-search tick; ongoing attacks are not interrupted. 0 disables holding; switching attempts still follow the configured interval. Death, lost sensing, a blocked path or normal pursuit abandonment can end a hold early. No new switching attempt occurs during an active hold, even if the switch interval has elapsed. Changing this value clears active holds and restarts the attempt interval.", 70, new AcceptableValueRange<float>(0f, 30f)));
+            MoveDungeonDiagnosticsSetting(Config);
+            DungeonEnforcerDiagnostics = config(DiagnosticsSection, DungeonDiagnosticsKey, Toggle.Off, Ordered("Local diagnostic logging for dungeon Enforcer placement. Enable on the server/host to report location, geometry/anchor fallback, placement and reservation outcomes every 30 seconds. Counts are grouped by reason with at most three bounded samples each. Does not change spawn rules or send diagnostics over the network.", 100, categoryOrder: -1), synchronizedSetting: false);
             _configHandlersSubscribed = true;
             PlayerTargetSwitching.SettingChanged += ResetTargetingConfiguration;
             DungeonEnforcerDiagnostics.SettingChanged += ResetDungeonDiagnostics;
@@ -206,6 +210,20 @@ public class CreatureManagerPlugin : BaseUnityPlugin
 
     private static void ResetDungeonDiagnostics(object sender, EventArgs args)
         => CreatureKarmaManager.DungeonDiagnostics.Reset();
+
+    private static void MoveDungeonDiagnosticsSetting(ConfigFile file)
+    {
+        // BepInEx holds values from disk here until Bind consumes them.
+        var oldKey = new ConfigDefinition("3 - Karma", DungeonDiagnosticsKey);
+        var newKey = new ConfigDefinition(DiagnosticsSection, DungeonDiagnosticsKey);
+        if (AccessTools.Property(typeof(ConfigFile), "OrphanedEntries")?.GetValue(file)
+                is Dictionary<ConfigDefinition, string> pending && pending.TryGetValue(oldKey, out var value))
+        {
+            if (!pending.ContainsKey(newKey))
+                pending.Add(newKey, value);
+            pending.Remove(oldKey);
+        }
+    }
 
     private static void ReloadLevelConfiguration(object sender, EventArgs args)
     {
@@ -556,13 +574,14 @@ public class CreatureManagerPlugin : BaseUnityPlugin
         }
     }
 
-    private static ConfigDescription Ordered(string description, int order, AcceptableValueBase? acceptableValues = null)
+    private static ConfigDescription Ordered(string description, int order, AcceptableValueBase? acceptableValues = null, int? categoryOrder = null)
     {
         return new ConfigDescription(description, acceptableValues, new object[]
         {
             new ConfigurationManagerAttributes
             {
-                Order = order
+                Order = order,
+                CategoryOrder = categoryOrder
             }
         });
     }
@@ -581,6 +600,7 @@ public class CreatureManagerPlugin : BaseUnityPlugin
     private class ConfigurationManagerAttributes
     {
         [UsedImplicitly] public int? Order = null!;
+        [UsedImplicitly] public int? CategoryOrder;
     }
 
     private sealed class AcceptableIntegerRangeWithoutSlider : AcceptableValueBase

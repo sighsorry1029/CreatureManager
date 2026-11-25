@@ -130,9 +130,33 @@ internal static class DungeonPlacementContracts
             i.Operand is MethodReference m && m.Name == "IsSameDungeonZone"), "unloaded anchors use the same physical-zone guard");
     }
 
+    private static void CheckDiagnosticsSectionMove(Type plugin)
+    {
+        const string key = "Dungeon Enforcer Diagnostics";
+        string path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "cm-diag-move-" + Guid.NewGuid() + ".cfg");
+        try
+        {
+            foreach (var (legacy, current, expected) in new[]
+                     { ("", "", "Off"), ("On", "", "On"), ("On", "Off", "Off"), ("", "On", "On") })
+            {
+                File.WriteAllText(path, "[3 - Karma]\nKeep = other\n" + (legacy == "" ? "" : key + " = " + legacy + "\n") +
+                    (current == "" ? "" : "[8 - Diagnostics]\n" + key + " = " + current + "\n"));
+                var config = new ConfigFile(path, false) { SaveOnConfigSet = false };
+                plugin.GetMethod("MoveDungeonDiagnosticsSetting", All)!.Invoke(null, new object[] { config });
+                Require(config.Bind("8 - Diagnostics", key, "Off").Value == expected, "diagnostics migration respects explicit new setting");
+                config.Save();
+                string saved = File.ReadAllText(path);
+                Require(saved.Split(new[] { key + " =" }, StringSplitOptions.None).Length == 2 && saved.Contains("Keep = other"),
+                    "saved config has one diagnostics entry and preserves other Karma settings");
+            }
+        }
+        finally { File.Delete(path); }
+    }
+
     private static void CheckDiagnostics(Assembly plugin)
     {
         Type entry = plugin.GetType("CreatureManager.CreatureManagerPlugin", true)!;
+        CheckDiagnosticsSectionMove(entry);
         Type diag = Karma.GetNestedType("DungeonDiagnostics", All)!, reasons = Karma.GetNestedType("DungeonSpawnReason", All)!;
         FieldInfo configField = entry.GetField("DungeonEnforcerDiagnostics", All)!;
         object? saved = configField.GetValue(null);

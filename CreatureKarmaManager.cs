@@ -1758,8 +1758,10 @@ DeepNorth:
             return;
         }
 
-        ZoneSystem.instance.GetGlobalKey(GlobalKeys.activeBosses, out float activeBossCount);
-        ZoneSystem.instance.SetGlobalKey(GlobalKeys.activeBosses, Mathf.Max(0f, activeBossCount - 1f));
+        // Resolve by name: the enum ordinal moved when Valheim added boss progression keys in 1.0.30.
+        if (!Enum.TryParse(nameof(GlobalKeys.activeBosses), out GlobalKeys activeBossKey)) return;
+        ZoneSystem.instance.GetGlobalKey(activeBossKey, out float activeBossCount);
+        ZoneSystem.instance.SetGlobalKey(activeBossKey, Mathf.Max(0f, activeBossCount - 1f));
         zdo.Set("bosscount", false);
     }
 
