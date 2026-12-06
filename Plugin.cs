@@ -21,7 +21,7 @@ namespace CreatureManager;
 public class CreatureManagerPlugin : BaseUnityPlugin
 {
     internal const string ModName = "CreatureManager";
-    internal const string ModVersion = "1.3.16";
+    internal const string ModVersion = "1.3.17";
     internal const string Author = "sighsorry";
     private const string DiagnosticsSection = "8 - Diagnostics";
     private const string DungeonDiagnosticsKey = "Dungeon Enforcer Diagnostics";

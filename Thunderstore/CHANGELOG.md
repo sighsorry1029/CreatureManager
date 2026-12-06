@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.17
+
+- Reduce repeated prefab searches when generating creature, attack, loadout and projectile references. Related exports reuse the same prefab lists.
+- Reuse verified server textures across profiles that share a Valheim save folder. Each profile keeps its own local files and settings.
+- Remove unused shared textures after 90 days and trim older entries when the cache exceeds 256 MiB or 2,048 images. Cleanup protects active and pending textures and waits if another session is using the cache.
+
 ## 1.3.16
 
 - Update modifier capture and restore for Valheim 1.0.30. Mods that save CreatureManager modifiers can continue to restore existing snapshots in the same format.

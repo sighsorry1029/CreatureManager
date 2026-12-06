@@ -571,7 +571,7 @@ internal static class CreatureDomainManager
     internal static bool TryWriteAttackReferenceConfigurationFile(out string path, out string error)
     {
         path = AttackReferenceConfigurationPath;
-        return TryWriteGeneratedFile(path, CreatureReferenceWriter.BuildAttackReferenceYaml, "attack reference YAML", out error);
+        return TryWriteGeneratedFile(path, () => CreatureReferenceWriter.BuildAttackReferenceYaml(CreaturePrefabRegistry.GetAttackPrefabs()), "attack reference YAML", out error);
     }
 
     internal static bool TryWriteAiReferenceConfigurationFile(out string path, out string error)
@@ -595,13 +595,13 @@ internal static class CreatureDomainManager
     internal static bool TryWriteCreatureLoadoutReferenceConfigurationFile(out string path, out string error)
     {
         path = CreatureLoadoutReferenceConfigurationPath;
-        return TryWriteGeneratedFile(path, CreatureReferenceWriter.BuildCreatureLoadoutReferenceText, "creature loadout reference", out error);
+        return TryWriteGeneratedFile(path, () => CreatureReferenceWriter.BuildCreatureLoadoutReferenceText(CreaturePrefabRegistry.GetItemPrefabs()), "creature loadout reference", out error);
     }
 
     internal static bool TryWriteProjectileReferenceConfigurationFile(out string path, out string error)
     {
         path = ProjectileReferenceConfigurationPath;
-        return TryWriteGeneratedFile(path, CreatureReferenceWriter.BuildProjectileReferenceYaml, "projectile reference YAML", out error);
+        return TryWriteGeneratedFile(path, () => CreatureReferenceWriter.BuildProjectileReferenceYaml(CreaturePrefabRegistry.GetAttackPrefabs(), CreaturePrefabRegistry.GetItemPrefabs()), "projectile reference YAML", out error);
     }
 
     private static bool TryWriteGeneratedFile(string path, Func<string> buildContent, string label, out string error)
@@ -688,9 +688,11 @@ internal static class CreatureDomainManager
             CreatureAssetOwnerCatalog.RefreshMappings();
             string creatureYaml = CreatureReferenceWriter.BuildReferenceYaml();
             string aiYaml = CreatureReferenceWriter.BuildAiReferenceYaml();
-            string attackYaml = CreatureReferenceWriter.BuildAttackReferenceYaml();
-            string creatureLoadoutReference = CreatureReferenceWriter.BuildCreatureLoadoutReferenceText();
-            string projectileReference = CreatureReferenceWriter.BuildProjectileReferenceYaml();
+            List<GameObject> attacks = CreaturePrefabRegistry.GetAttackPrefabs();
+            string attackYaml = CreatureReferenceWriter.BuildAttackReferenceYaml(attacks);
+            List<GameObject> items = CreaturePrefabRegistry.GetItemPrefabs();
+            string creatureLoadoutReference = CreatureReferenceWriter.BuildCreatureLoadoutReferenceText(items);
+            string projectileReference = CreatureReferenceWriter.BuildProjectileReferenceYaml(attacks, items);
             string textureReference = CreatureTextureRegistry.BuildTextureReferenceText();
             if (creatureYaml == "[]\n" && aiYaml == "[]\n" && attackYaml == "[]\n" && creatureLoadoutReference == "[]\n" && projectileReference == "[]\n" && textureReference == "[]\n")
             {

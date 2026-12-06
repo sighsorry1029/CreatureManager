@@ -44,7 +44,36 @@ internal static class CreaturePrefabRegistry
         FejdObjectDb = fejdStartup.m_objectDBPrefab.GetComponent<ObjectDB>();
     }
 
-    internal static GameObject? GetPrefab(string prefabName)
+    // A reference export can resolve dozens of unregistered spawn abilities. Keep the
+    // startup lists indexed only for that synchronous pass, preserving first exact match.
+    internal sealed class ReferenceLookup
+    {
+        private Dictionary<string, GameObject>? scene;
+        private Dictionary<string, GameObject>? items;
+
+        internal GameObject? FindScene(List<GameObject> prefabs, string name) => Find(ref scene, prefabs, name);
+        internal GameObject? FindItem(List<GameObject> prefabs, string name) => Find(ref items, prefabs, name);
+
+        private static GameObject? Find(ref Dictionary<string, GameObject>? index, List<GameObject> prefabs, string name)
+        {
+            if (index == null)
+            {
+                index = new Dictionary<string, GameObject>(prefabs.Count, StringComparer.Ordinal);
+                foreach (GameObject prefab in prefabs)
+                {
+                    if (prefab == null) continue;
+                    string key = prefab.name;
+                    if (!index.ContainsKey(key)) index.Add(key, prefab);
+                }
+            }
+
+            return index.TryGetValue(name, out GameObject found) ? found : null;
+        }
+    }
+
+    internal static GameObject? GetPrefab(string prefabName) => ResolvePrefab(prefabName, null);
+
+    internal static GameObject? ResolvePrefab(string prefabName, ReferenceLookup? lookup)
     {
         if (string.IsNullOrWhiteSpace(prefabName))
         {
@@ -67,7 +96,9 @@ internal static class CreaturePrefabRegistry
 
         if (FejdZNetScene != null)
         {
-            GameObject prefab = FejdZNetScene.m_prefabs.FirstOrDefault(candidate => candidate != null && candidate.name == prefabName);
+            GameObject? prefab = lookup == null
+                ? FejdZNetScene.m_prefabs.FirstOrDefault(candidate => candidate != null && candidate.name == prefabName)
+                : lookup.FindScene(FejdZNetScene.m_prefabs, prefabName);
             if (prefab != null)
             {
                 return prefab;
@@ -85,7 +116,9 @@ internal static class CreaturePrefabRegistry
 
         if (FejdObjectDb != null)
         {
-            GameObject itemPrefab = FejdObjectDb.m_items.FirstOrDefault(candidate => candidate != null && candidate.name == prefabName);
+            GameObject? itemPrefab = lookup == null
+                ? FejdObjectDb.m_items.FirstOrDefault(candidate => candidate != null && candidate.name == prefabName)
+                : lookup.FindItem(FejdObjectDb.m_items, prefabName);
             if (itemPrefab != null)
             {
                 return itemPrefab;
@@ -151,7 +184,7 @@ internal static class CreaturePrefabRegistry
             prefabs = prefabs.Concat(FejdZNetScene.m_prefabs);
         }
 
-        return prefabs
+        return prefabs.Distinct()
             .Where(prefab => prefab != null &&
                              !IsClonedPrefab(prefab) &&
                              prefab.GetComponent<ItemDrop>() != null)
@@ -184,7 +217,7 @@ internal static class CreaturePrefabRegistry
             prefabs = prefabs.Concat(FejdObjectDb.m_items);
         }
 
-        return prefabs
+        return prefabs.Distinct()
             .Where(prefab => prefab != null &&
                              !IsClonedPrefab(prefab) &&
                              HasProjectileLikeComponent(prefab))
@@ -477,7 +510,15 @@ internal static class CreaturePrefabRegistry
 
     private static bool IsClonedPrefab(GameObject prefab)
     {
-        return ClonedPrefabs.Values.Any(record => record.Prefab == prefab);
+        foreach (CloneRecord record in ClonedPrefabs.Values)
+        {
+            if (record.Prefab == prefab)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     internal static bool IsAttackItem(GameObject prefab)
@@ -830,15 +871,29 @@ internal static class CreaturePrefabRegistry
 
         foreach (GameObject prefab in Resources.FindObjectsOfTypeAll<GameObject>())
         {
-            if (prefab == null ||
-                prefab.GetInstanceID() < 0 ||
-                RetiredClones.Any(retired => ReferenceEquals(retired, prefab)) ||
-                ResourceCache.ContainsKey(prefab.name))
+            if (prefab == null || prefab.GetInstanceID() < 0 || IsRetiredClone(prefab))
             {
                 continue;
             }
 
-            ResourceCache[prefab.name] = prefab;
+            string name = prefab.name;
+            if (!ResourceCache.ContainsKey(name))
+            {
+                ResourceCache.Add(name, prefab);
+            }
         }
+    }
+
+    private static bool IsRetiredClone(GameObject prefab)
+    {
+        foreach (GameObject retired in RetiredClones)
+        {
+            if (ReferenceEquals(retired, prefab))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

@@ -28,10 +28,10 @@ internal static class CreatureReferenceWriter
             (builder, prefab) => AppendFullScaffoldEntry(builder, prefab, attackAnimationNames));
     }
 
-    internal static string BuildAttackReferenceYaml()
+    internal static string BuildAttackReferenceYaml(List<GameObject> attacks)
     {
         return BuildSectionedPrefabYaml(
-            CreaturePrefabRegistry.GetAttackPrefabs(),
+            attacks,
             "compact attack reference",
             AppendAttackReferenceEntry);
     }
@@ -52,10 +52,10 @@ internal static class CreatureReferenceWriter
             AppendLevelVisualReferenceEntry);
     }
 
-    internal static string BuildCreatureLoadoutReferenceText()
+    internal static string BuildCreatureLoadoutReferenceText(List<GameObject> items)
     {
         CreatureAssetOwnerCatalog.PrepareMappings();
-        List<CreatureLoadoutReferenceEntry> entries = GetCreatureLoadoutReferenceEntries();
+        List<CreatureLoadoutReferenceEntry> entries = GetCreatureLoadoutReferenceEntries(items);
         if (entries.Count == 0)
         {
             return "[]\n";
@@ -81,10 +81,10 @@ internal static class CreatureReferenceWriter
         return builder.ToString();
     }
 
-    internal static string BuildProjectileReferenceYaml()
+    internal static string BuildProjectileReferenceYaml(List<GameObject> attacks, List<GameObject> items)
     {
         CreatureAssetOwnerCatalog.PrepareMappings();
-        List<ProjectileReferenceEntry> entries = GetProjectileReferenceEntries();
+        List<ProjectileReferenceEntry> entries = GetProjectileReferenceEntries(attacks, items);
         if (entries.Count == 0)
         {
             return "[]\n";
@@ -201,13 +201,13 @@ internal static class CreatureReferenceWriter
         public List<string> SpawnAbilityPrefabs { get; set; } = new();
     }
 
-    private static List<CreatureLoadoutReferenceEntry> GetCreatureLoadoutReferenceEntries()
+    private static List<CreatureLoadoutReferenceEntry> GetCreatureLoadoutReferenceEntries(List<GameObject> items)
     {
         Dictionary<string, CreatureLoadoutUsage> usageByItem = CollectCreatureLoadoutUsage();
         HashSet<string> craftableItems = GetCraftableRecipeItemNames();
         List<CreatureLoadoutReferenceEntry> entries = new();
 
-        foreach (GameObject itemPrefab in CreaturePrefabRegistry.GetItemPrefabs())
+        foreach (GameObject itemPrefab in items)
         {
             if (itemPrefab == null)
             {
@@ -247,9 +247,9 @@ internal static class CreatureReferenceWriter
         return entries;
     }
 
-    private static List<ProjectileReferenceEntry> GetProjectileReferenceEntries()
+    private static List<ProjectileReferenceEntry> GetProjectileReferenceEntries(List<GameObject> attacks, List<GameObject> items)
     {
-        Dictionary<string, ProjectileReferenceUsage> usageByProjectile = CollectProjectileUsage();
+        Dictionary<string, ProjectileReferenceUsage> usageByProjectile = CollectProjectileUsage(attacks, items);
         Dictionary<string, GameObject> prefabsByName = new(StringComparer.OrdinalIgnoreCase);
 
         foreach (GameObject prefab in CreaturePrefabRegistry.GetProjectilePrefabs())
@@ -260,6 +260,7 @@ internal static class CreatureReferenceWriter
             }
         }
 
+        CreaturePrefabRegistry.ReferenceLookup lookup = new();
         foreach (SpawnAbility spawnAbility in Resources.FindObjectsOfTypeAll<SpawnAbility>())
         {
             GameObject? candidate = spawnAbility?.gameObject;
@@ -268,7 +269,7 @@ internal static class CreatureReferenceWriter
                 continue;
             }
 
-            GameObject? resolved = CreaturePrefabRegistry.GetPrefab(candidate.name);
+            GameObject? resolved = CreaturePrefabRegistry.ResolvePrefab(candidate.name, lookup);
             if (resolved != null && resolved.GetComponent<SpawnAbility>() != null)
             {
                 prefabsByName[resolved.name] = resolved;
@@ -283,7 +284,7 @@ internal static class CreatureReferenceWriter
                 continue;
             }
 
-            GameObject? resolved = CreaturePrefabRegistry.GetPrefab(entry.Key);
+            GameObject? resolved = CreaturePrefabRegistry.ResolvePrefab(entry.Key, lookup);
             if (resolved != null)
             {
                 prefabsByName[entry.Key] = resolved;
@@ -345,16 +346,16 @@ internal static class CreatureReferenceWriter
         return usageByItem;
     }
 
-    private static Dictionary<string, ProjectileReferenceUsage> CollectProjectileUsage()
+    private static Dictionary<string, ProjectileReferenceUsage> CollectProjectileUsage(List<GameObject> attacks, List<GameObject> items)
     {
         Dictionary<string, ProjectileReferenceUsage> usageByProjectile = new(StringComparer.OrdinalIgnoreCase);
-        IEnumerable<GameObject> itemPrefabs = CreaturePrefabRegistry.GetAttackPrefabs()
-            .Concat(CreaturePrefabRegistry.GetItemPrefabs())
-            .Where(prefab => prefab != null && !string.IsNullOrWhiteSpace(prefab.name))
-            .GroupBy(prefab => prefab.name, StringComparer.OrdinalIgnoreCase)
-            .Select(group => group.First());
-        foreach (GameObject itemPrefab in itemPrefabs)
+        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+        foreach (GameObject itemPrefab in attacks.Concat(items))
         {
+            if (itemPrefab == null) continue;
+            string name = itemPrefab.name;
+            if (string.IsNullOrWhiteSpace(name) || !seen.Add(name)) continue;
+
             ItemDrop? itemDrop = itemPrefab.GetComponent<ItemDrop>();
             ItemDrop.ItemData.SharedData? shared = itemDrop?.m_itemData?.m_shared;
             if (shared == null)
@@ -362,8 +363,8 @@ internal static class CreatureReferenceWriter
                 continue;
             }
 
-            AddAttackProjectileUsage(usageByProjectile, itemPrefab.name, shared.m_attack);
-            AddAttackProjectileUsage(usageByProjectile, $"{itemPrefab.name}:secondary", shared.m_secondaryAttack);
+            AddAttackProjectileUsage(usageByProjectile, name, shared.m_attack);
+            AddAttackProjectileUsage(usageByProjectile, $"{name}:secondary", shared.m_secondaryAttack);
         }
 
         return usageByProjectile;

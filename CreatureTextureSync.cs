@@ -48,6 +48,7 @@ internal static class CreatureTextureSync
     private static ServerSnapshot? ActiveServerSnapshot;
     private static ClientTextureSet ActiveClientSet = ClientTextureSet.Empty;
     private static ClientStage? PendingClientStage;
+    private static MediaCache? cache;
 
     internal static event Action<string>? ClientManifestReady;
 
@@ -480,6 +481,8 @@ internal static class CreatureTextureSync
         {
             ActiveClientSet = ClientTextureSet.Empty;
             PendingClientStage = null;
+            cache?.Dispose();
+            cache = null;
         }
 
         if (!CreatureTextureRegistry.TrySetSynchronizedTextureFiles(
@@ -1256,11 +1259,11 @@ internal static class CreatureTextureSync
         if (TryValidateContentFile(cachePath, expected, out byte[]? cachedBytes) && cachedBytes != null)
         {
             bytes = cachedBytes;
-            TouchCacheFile(cachePath);
+            MediaCache.Touch(cachePath);
             return true;
         }
 
-        TryDeleteInvalidCacheFile(cachePath);
+        // Leave invalid entries in place until verified bytes can atomically replace them.
         foreach (ManifestEntryData entry in sameHashEntries)
         {
             if (!CreatureTextureRegistry.TryResolveLocalPngFile(
@@ -1348,44 +1351,15 @@ internal static class CreatureTextureSync
     {
         path = GetCachePath(hash);
         error = "";
-        string? temporaryPath = null;
         try
         {
-            Directory.CreateDirectory(GetCacheDirectory());
-            temporaryPath = path + ".tmp." + Guid.NewGuid().ToString("N");
-            File.WriteAllBytes(temporaryPath, bytes);
-            if (File.Exists(path))
-            {
-                File.Replace(temporaryPath, path, null);
-                temporaryPath = null;
-            }
-            else
-            {
-                File.Move(temporaryPath, path);
-                temporaryPath = null;
-            }
-            TouchCacheFile(path);
-            PrunePersistentCache();
+            MediaCache.Publish(path, bytes);
             return true;
         }
         catch (Exception ex)
         {
             error = $"Failed to store synchronized texture cache '{path}': {ex.Message}";
             return false;
-        }
-        finally
-        {
-            if (temporaryPath != null)
-            {
-                try
-                {
-                    File.Delete(temporaryPath);
-                }
-                catch
-                {
-                    // Best-effort cleanup of a cache-local temporary file.
-                }
-            }
         }
     }
 
@@ -1450,92 +1424,17 @@ internal static class CreatureTextureSync
 
     private static void PrunePersistentCache()
     {
-        try
+        lock (Sync)
         {
-            string directory = GetCacheDirectory();
-            if (!Directory.Exists(directory))
-            {
-                return;
-            }
+            HashSet<string> active = new(StringComparer.Ordinal);
+            foreach (string path in ActiveClientSet.PathsByName.Values)
+                active.Add(Path.GetFileNameWithoutExtension(path));
+            if (PendingClientStage != null)
+                foreach (ManifestEntryData entry in PendingClientStage.Manifest.Files)
+                    active.Add(entry.Sha256);
 
-            FileInfo[] files = new DirectoryInfo(directory)
-                .EnumerateFiles("*.png", SearchOption.TopDirectoryOnly)
-                .Where(file => IsSha256(Path.GetFileNameWithoutExtension(file.Name)))
-                .OrderBy(file => file.LastAccessTimeUtc)
-                .ToArray();
-            long total = files.Sum(file => file.Length);
-            if (total <= MaxPersistentCacheBytes && files.Length <= MaxPersistentCacheFiles)
-            {
-                return;
-            }
-
-            HashSet<string> protectedHashes = new(StringComparer.Ordinal);
-            lock (Sync)
-            {
-                foreach (string path in ActiveClientSet.PathsByName.Values)
-                {
-                    protectedHashes.Add(Path.GetFileNameWithoutExtension(path));
-                }
-
-                if (PendingClientStage != null)
-                {
-                    foreach (ManifestEntryData entry in PendingClientStage.Manifest.Files)
-                    {
-                        protectedHashes.Add(entry.Sha256);
-                    }
-                }
-            }
-
-            int remainingFiles = files.Length;
-            foreach (FileInfo file in files)
-            {
-                if (total <= MaxPersistentCacheBytes && remainingFiles <= MaxPersistentCacheFiles)
-                {
-                    break;
-                }
-
-                string hash = Path.GetFileNameWithoutExtension(file.Name);
-                if (protectedHashes.Contains(hash))
-                {
-                    continue;
-                }
-
-                long length = file.Length;
-                file.Delete();
-                total -= length;
-                --remainingFiles;
-            }
-        }
-        catch (Exception ex)
-        {
-            CreatureManagerPlugin.Log.LogWarning($"Failed to prune the synchronized texture cache: {ex.Message}");
-        }
-    }
-
-    private static void TouchCacheFile(string path)
-    {
-        try
-        {
-            File.SetLastAccessTimeUtc(path, DateTime.UtcNow);
-        }
-        catch
-        {
-            // Last-access timestamps are an optional eviction hint.
-        }
-    }
-
-    private static void TryDeleteInvalidCacheFile(string path)
-    {
-        try
-        {
-            if (File.Exists(path))
-            {
-                File.Delete(path);
-            }
-        }
-        catch
-        {
-            // A locked stale cache entry simply remains unavailable for this stage.
+            // Run once after committing the whole manifest, never once per downloaded PNG.
+            cache?.Prune(active, MaxPersistentCacheBytes, MaxPersistentCacheFiles);
         }
     }
 
@@ -1640,11 +1539,12 @@ internal static class CreatureTextureSync
 
     private static string GetCacheDirectory()
     {
-        return Path.Combine(CreatureDomainManager.CacheDirectoryPath, "synced-textures");
+        return (cache ??= new MediaCache(Path.Combine(CreatureDomainManager.CacheDirectoryPath, "v1", "textures"))).Root;
     }
 
     private static string GetCachePath(string hash)
     {
+        if (!IsSha256(hash)) throw new InvalidDataException("Invalid synchronized texture hash.");
         return Path.Combine(GetCacheDirectory(), hash + ".png");
     }
 
@@ -1737,7 +1637,7 @@ internal static class CreatureTextureSync
         return value?.Trim().ToLowerInvariant() ?? "";
     }
 
-    private static bool IsSha256(string? value)
+    internal static bool IsSha256(string? value)
     {
         if (value == null || value.Length != HashTextLength)
         {
