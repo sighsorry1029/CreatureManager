@@ -142,7 +142,7 @@ internal static class BossBlockerContracts
             Require(RegionalQueries == 1 && Slices == 0, "decision uses region, not a global scan");
             Require(Blocks(Vector3.zero) && RegionalQueries == 1, "known boss needs no repeated fallback");
             Set("BlockEnforcerWhileBossActive", "On");
-            Require(Call("GetEnforcerBlockerFailure", Vector3.zero, null, ZDOID.None, false)!.ToString() == "ActiveBoss",
+            Require(Call("GetEnforcerBlockerFailure", Vector3.zero, null, ZDOID.None)!.ToString() == "ActiveBoss",
                 "same discovered boss blocks Enforcer summon decisions");
         }
     }
@@ -354,8 +354,7 @@ internal static class BossBlockerContracts
                 : type == Karma.FullName ? method.Name switch
                 {
                     "IsEnforcer" => nameof(IsEnforcer),
-                    // Reservation admission is covered by the dedicated delay fixtures.
-                    "CountPendingEnforcers" => nameof(NoReservations), _ => null
+                    _ => null
                 } : null;
             MethodInfo? target = boundary == null ? null : typeof(BossBlockerContracts).GetMethod(boundary, Static);
             if (target == null && (type == Karma.FullName || type == "Character" && method.Name == "InInterior" ||
@@ -408,7 +407,6 @@ internal static class BossBlockerContracts
     private static bool TryGetCharacter(GameObject prefab, out Character character) => Characters.TryGetValue(prefab, out character);
     private static bool IsBoss(Character character) => (bool)typeof(Character).GetField("m_boss", Instance)!.GetValue(character)!;
     private static bool FalseCharacter(Character character) => false;
-    private static int NoReservations(Vector3 position, HashSet<string>? region) => 0;
     private static List<Character> GetLoaded() => Loaded;
     private static ZDOID GetCharacterId(Character character) => LoadedZdos[character].m_uid;
     private static bool IsEnforcer(Character character) => LoadedZdos[character].GetBool("CreatureManager_KarmaEnforcer");

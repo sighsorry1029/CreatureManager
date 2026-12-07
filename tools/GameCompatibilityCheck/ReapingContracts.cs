@@ -277,7 +277,8 @@ internal static class ReapingContracts
         Require(sync.Contains("IsEligibleReapingDeathVictim") && sync.Contains("AuthorizeReapingGain"), "delayed server confirmation rechecks victim before reward");
         MethodInfo hook = plugin.GetType("CreatureManager.CreatureManagerCharacterOnDeathPatch", true)!.GetMethod("Prefix", All)!;
         string[] entry = Calls(hook);
-        Require(Array.IndexOf(entry, "CaptureFinalDeathAttribution") < Array.IndexOf(entry, "HandleDeath") &&
+        Require(Array.IndexOf(entry, "CaptureRecentContributions") >= 0 &&
+                Array.IndexOf(entry, "CaptureRecentContributions") < Array.IndexOf(entry, "HandleDeath") &&
                 Array.IndexOf(entry, "HandleDeath") < Array.IndexOf(entry, "RecordDeath"), "Karma snapshot is preserved before modifier cleanup");
     }
 

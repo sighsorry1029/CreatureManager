@@ -24,7 +24,7 @@ internal static class DungeonPlacementContracts
     private static readonly Pathfinding Navigation = New<Pathfinding>();
     private static readonly List<Vector3> DungeonSpawnPath = new();
     private static int DungeonSpawnStaticMask = 1, DungeonSpawnCollisionMask = 2;
-    private static Vector3 Scale, Center, Origin, Candidate, PathEnd, PathTarget, FloorProbe;
+    private static Vector3 Scale, Center, Origin, Candidate, PathEnd, PathTarget;
     private static Vector3 LastCapsule0, LastCapsule1;
     private static float Radius, Height, FloorY, LastRadius;
     private static int Axis, Queries, Assertions, NameLookups;
@@ -36,7 +36,7 @@ internal static class DungeonPlacementContracts
         CheckLocations();
         CheckPlacement();
         CheckDiagnostics(plugin);
-        System.Console.WriteLine($"Dungeon Enforcer placement: {Assertions} checks passed. Interior registry/radius, original realm/zone rules, floor/pivot and path corrections, scaled/rotated capsules, reserved positions, bounded/off diagnostics. Native geometry substituted; no actual dungeon or multiplayer session.");
+        System.Console.WriteLine($"Dungeon Enforcer placement: {Assertions} checks passed. Interior registry/radius, original realm/zone rules, floor/pivot and path corrections, scaled/rotated capsules, bounded/off diagnostics. Native geometry substituted; no actual dungeon or multiplayer session.");
     }
 
     private static void CheckLocations()
@@ -87,11 +87,6 @@ internal static class DungeonPlacementContracts
         PathEnd = Candidate + new Vector3(0.25f, 0.25f, 0);
         Require(Place(out point) && Near(point, PathEnd + Vector3.up * 3), "large pivot lifted again after navmesh correction");
         Require(Near(PathTarget, Candidate), "large offset does not alter path endpoint eligibility");
-        FloorY = PathEnd.y;
-        Require((bool)Call("IsReservedDungeonPositionValid", Prefab, point, Origin)!, "large lift survives reserved-position validation");
-        Require(Near(FloorProbe, PathEnd), "reserved floor probe uses supporting floor, not elevated pivot");
-        Blocked = true;
-        Require(!(bool)Call("IsReservedDungeonPositionValid", Prefab, point, Origin)!, "new obstruction cancels without moving reserved position");
 
         foreach (int axis in new[] { 0, 1, 2 })
         {
@@ -285,7 +280,7 @@ internal static class DungeonPlacementContracts
     private static bool NoEwd(out string name) { name = ""; return false; }
     private static Pathfinding GetNavigation() => Navigation;
     private static bool Floor(ZoneSystem _, Vector3 p, out float height, int margin)
-    { Queries++; FloorProbe = p; height = FloorY; return HasFloor; }
+    { Queries++; height = FloorY; return HasFloor; }
     private static bool Overlap(Vector3 a, Vector3 b, float radius, int mask, QueryTriggerInteraction triggers)
     {
         Queries++; LastCapsule0 = a; LastCapsule1 = b; LastRadius = radius;

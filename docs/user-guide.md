@@ -212,9 +212,11 @@ Blink always uses the built-in `fx_Adrenaline1` effect. Configure `blink: chance
 
 ### Karma, Omen, and Reaping Kill Credit
 
-Enforcers and their summoned minions grant zero kill Karma. If one carries Omen, a credited player kill can still trigger an Enforcer summon near the killer. By default, Omen can trigger during the regional cooldown. If your server already has `Block Omen Enforcer During Cooldown = On`, set it to `Off` to allow this. The dead creature is excluded from the regional cap. With a cap of one, killing an Omen minion while its Enforcer is still active in that region cannot summon another.
+Enforcers and their summoned minions grant zero kill Karma. If one carries Omen, an eligible player contribution can still trigger an Enforcer summon. By default, Omen can trigger during the regional cooldown. If your server already has `Block Omen Enforcer During Cooldown = On`, set it to `Off` to allow this. The dead creature is excluded from the regional cap. With a cap of one, killing an Omen minion while its Enforcer is still active in that region cannot summon another.
 
-Karma/Omen DoT rewards use the damage pool that actually killed the creature, not unrelated active effects or a recent-hit timeout. Karma accepts confirmed player/tamed/PlayerSpawned contributors; Omen still requires a real player. Within each pool the first confirmed player takes precedence over a tame/summon. Simultaneous fire/spirit ticks also prefer a real player, then use the fire candidate if both are equally eligible. This selects a reward representative, not the largest damage contributor. The server still validates that source, ownership and duplicate deaths; a disconnected/unverifiable selected source is not replaced with a nearby player.
+Karma counts a death if a player, tame or PlayerSpawned creature dealt damage within the preceding 60 seconds, with a 1-second grace period, regardless of the killing blow. Rapid hits from the same contributor refresh the stored timestamp at most once per second. A change of contributor is recorded immediately, separately for players and allies. An age of exactly 61 seconds from the recorded hit still qualifies; anything older does not. A positive poison, fire or spirit application counts when accepted; automatic ticks never refresh the window. The window uses synchronized world time (time skips can expire it). Changing simulation owner preserves the victim's records; restarting the world invalidates them.
+
+Omen uses only the most recent real player to deal qualifying damage. At death they must be alive, connected, in the same realm and within 64m in three dimensions. The server checks the target again before summoning. Pets never refresh player eligibility, and an earlier player or nearby bystander never substitutes. Creature death reports require matching builds on the server and clients.
 
 Reaping is independent of this contributor policy: all creature and player deaths within 24m count, including tamed creatures, PlayerSpawned summons, mixed DoT, monster combat and environmental deaths. A death can benefit each nearby surviving Reaping creature once, not the dead creature itself. Despawns, unloads and deletion without a confirmed death do not count. Owner, distance, duplicate-death and growth-limit checks remain in place; a confirmed player respawn allows that player's next death to count again. Summon-heavy fights and repeated player deaths can reach the existing growth caps faster.
 
@@ -242,7 +244,7 @@ CreatureManager does not rewrite the selected setting or the other mod's configu
 
 ## Karma and Enforcers
 
-Karma is a regional pressure system based on a sliding 3x3 neighborhood of vanilla zones. Outdoor and dungeon neighborhoods track independent Karma, levels, decay, and Enforcer cooldowns while sharing the configured thresholds and gain rules. Kills of untamed, non-player creatures by a player, a tamed creature, or another player-side creature raise Karma in the current neighborhood; runtime-summoned creatures, including Enforcers and their minions, do not. Higher thresholds can add levels to future natural spawns, and idle regions decay over time.
+Karma is a regional pressure system based on a sliding 3x3 neighborhood of vanilla zones. Outdoor and dungeon neighborhoods track independent Karma, levels, decay, and Enforcer cooldowns while sharing the configured thresholds and gain rules. Deaths of untamed, non-player creatures raise Karma if the server validates recent player-side damage; runtime-summoned creatures, including Enforcers and their minions, do not. Higher thresholds can add levels to future natural spawns, and idle regions decay over time.
 
 Enforcers turn high Karma into encounters. Biome and dungeon tables in `karma.yml` select the Enforcer, minions, level bonus, bonus loot, and location restrictions. Set the leader's modifiers in `modifier.yml`. Nearby overlapping player regions are evaluated as one connected check region to avoid duplicate rolls for the same group.
 
@@ -252,13 +254,13 @@ New default `karma.yml` files include three DeepNorth encounters: Barka alone ou
 
 ### Dungeon Placement
 
-Dungeon Enforcer location matching covers the registered interior zone, including rooms outside the entrance's location radius. Placement stays in that same zone. Loaded-scene placement accounts for the prefab capsule's bottom when positioning it on the floor; navigation still targets the floor, and a warned reservation keeps its selected position. These rules do not add support for relocated or multi-zone custom interiors.
+Dungeon Enforcer location matching covers the registered interior zone, including rooms outside the entrance's location radius. Placement stays in that same zone. Loaded-scene placement accounts for the prefab capsule's bottom when positioning it on the floor; navigation still targets the floor. Dungeon encounters spawn without a countdown. These rules do not add support for relocated or multi-zone custom interiors.
 
 ### Dungeon Diagnostics
 
 For troubleshooting, enable **8 - Diagnostics → Dungeon Enforcer Diagnostics** on the server or host (default **Off**, local and not synchronized). `[DungeonEnforcerDiag]` reports counts by reason every 30 seconds, with at most three short prefab/location and coordinate samples per reason. Counts describe candidate checks and outcomes, not spawn probabilities. Toggle changes, world reset and a successful `karma.yml` reload clear the observations. No report is emitted for an empty window.
 
-`UnloadedAnchorFallback` means the server used an existing spawner ZDO because dungeon geometry was not loaded locally; it does **not** confirm free space around that point. `FloorMissing`, `CapsuleBlocked`, `PathAndLineBlocked`, `InvalidDungeonZone`, `MinionPositionMissing` and `ReservationCanceled` help distinguish placement failures. Dedicated-server client-assisted geometry validation is not implemented by this change: the existing anchor fallback, server authority, encounter costs and minion policy remain unchanged.
+`UnloadedAnchorFallback` means the server used an existing spawner ZDO because dungeon geometry was not loaded locally; it does **not** confirm free space around that point. `FloorMissing`, `CapsuleBlocked`, `PathAndLineBlocked`, `InvalidDungeonZone` and `MinionPositionMissing` help distinguish placement failures. Dedicated-server client-assisted geometry validation is not implemented by this change: the existing anchor fallback, server authority, encounter costs and minion policy remain unchanged.
 
 ## Textures and Ragdolls
 

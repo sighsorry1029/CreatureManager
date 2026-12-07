@@ -1809,9 +1809,9 @@ internal static class CreatureManagerCharacterApplyDamagePatch
         return codes;
     }
 
-    private static void Postfix(Character __instance, HitData hit, CreatureModifierManager.ApplyDamageState __state)
+    private static void Postfix(Character __instance, HitData hit, CreatureModifierManager.ApplyDamageState __state, bool __runOriginal)
     {
-        CreatureModifierManager.CompleteApplyDamage(__instance, hit, __state);
+        CreatureModifierManager.CompleteApplyDamage(__instance, hit, __state, __runOriginal);
     }
 
     private static Exception? Finalizer(HitData hit, Exception? __exception)
@@ -1830,40 +1830,30 @@ internal static class CreatureManagerPoisonSourcePatch
 {
     private static void Prefix(SE_Poison __instance, float damage, out bool __state)
     {
-        __state = damage >= __instance.m_damageLeft;
+        __state = damage > 0f && damage >= __instance.m_damageLeft;
     }
 
     private static void Postfix(SE_Poison __instance, bool __state, bool __runOriginal)
     {
-        CreatureModifierManager.RecordPoisonDamageSource(__instance, __state && __runOriginal);
+        CreatureModifierManager.RecordAcceptedStatusContribution(__instance, __state && __runOriginal);
     }
 }
 
 [HarmonyPatch(typeof(SE_Burning), nameof(SE_Burning.AddFireDamage), new[] { typeof(float) })]
 internal static class CreatureManagerFireSourcePatch
 {
-    private static void Prefix(SE_Burning __instance, out bool __state)
+    private static void Postfix(SE_Burning __instance, float damage, bool __result, bool __runOriginal)
     {
-        __state = __instance.m_fireDamageLeft <= 0f;
-    }
-
-    private static void Postfix(SE_Burning __instance, bool __state, bool __result)
-    {
-        CreatureModifierManager.RecordFireDamageSource(__instance, __state, __result);
+        CreatureModifierManager.RecordAcceptedStatusContribution(__instance, damage > 0f && __runOriginal && __result);
     }
 }
 
 [HarmonyPatch(typeof(SE_Burning), nameof(SE_Burning.AddSpiritDamage), new[] { typeof(float) })]
 internal static class CreatureManagerSpiritSourcePatch
 {
-    private static void Prefix(SE_Burning __instance, out bool __state)
+    private static void Postfix(SE_Burning __instance, float damage, bool __result, bool __runOriginal)
     {
-        __state = __instance.m_spiritDamageLeft <= 0f;
-    }
-
-    private static void Postfix(SE_Burning __instance, bool __state, bool __result)
-    {
-        CreatureModifierManager.RecordSpiritDamageSource(__instance, __state, __result);
+        CreatureModifierManager.RecordAcceptedStatusContribution(__instance, damage > 0f && __runOriginal && __result);
     }
 }
 
@@ -1912,20 +1902,6 @@ internal static class CreatureManagerCharacterHealPatch
     {
         CreatureModifierManager.ApplyPlayerHealingDebuff(__instance, ref __0);
     }
-
-    private static void Postfix(Character __instance)
-    {
-        CreatureModifierManager.ClearRecoveredDelayedDamageDeathCredit(__instance);
-    }
-}
-
-[HarmonyPatch(typeof(Character), nameof(Character.SetHealth), new[] { typeof(float) })]
-internal static class CreatureManagerCharacterSetHealthPatch
-{
-    private static void Postfix(Character __instance)
-    {
-        CreatureModifierManager.ClearRecoveredDelayedDamageDeathCredit(__instance);
-    }
 }
 
 [HarmonyPatch]
@@ -1953,14 +1929,31 @@ internal static class CreatureManagerPlayerControlDebuffUpdatePatch
     }
 }
 
+[HarmonyPatch(typeof(Character), nameof(Character.OnPreDeathAnim))]
+internal static class CreatureManagerAnimatedContributionDeathPatch
+{
+    private static void Postfix(Character __instance, bool __runOriginal)
+    {
+        if (__runOriginal) CreatureKarmaManager.FreezeAnimatedDeath(__instance);
+    }
+}
+
+[HarmonyPatch(typeof(Character), nameof(Character.SetHealth), new[] { typeof(float) })]
+internal static class CreatureManagerRecoveredContributionPatch
+{
+    private static void Postfix(Character __instance, float __0, bool __runOriginal)
+    {
+        if (__runOriginal) CreatureKarmaManager.UnfreezeIfRecovered(__instance, __0);
+    }
+}
+
 [HarmonyPatch(typeof(Character), "OnDeath")]
 internal static class CreatureManagerCharacterOnDeathPatch
 {
     private static void Prefix(Character __instance)
     {
         CreatureKarmaManager.DropStoredEnforcerLoot(__instance);
-        CreatureModifierManager.FinalDeathAttribution attribution =
-            CreatureModifierManager.CaptureFinalDeathAttribution(__instance);
+        CreatureKarmaManager.RecentContributions attribution = CreatureKarmaManager.CaptureRecentContributions(__instance);
         CreatureModifierManager.HandleDeath(__instance);
         if (!__instance.IsPlayer())
         {

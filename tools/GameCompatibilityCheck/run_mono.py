@@ -10,6 +10,9 @@ game, plugin, core = map(lambda p: Path(p).resolve(), sys.argv[1:4])
 managed = game / "valheim_Data" / "Managed"
 if not managed.is_dir():
     managed = game / "valheim_server_Data" / "Managed"
+# A retained stock dedicated-server Managed snapshot can be inspected using the
+# same game Mono version when a separate dedicated-server executable is unavailable.
+managed = Path(os.environ.get("CREATUREMANAGER_CHECK_MANAGED", managed)).resolve()
 runtime = game / "MonoBleedingEdge"
 runner = Path(__file__).resolve().parent / "bin" / "Debug" / "net48" / "GameCompatibilityCheck.exe"
 # Keep the directory handle alive for Mono's native dependencies.
@@ -42,6 +45,13 @@ def identity_euler(rotation, angles):
 mono.mono_add_internal_call.argtypes = [ctypes.c_char_p, ctypes.c_void_p]
 mono.mono_add_internal_call.restype = None
 mono.mono_add_internal_call(b"UnityEngine.Quaternion::Internal_ToEulerRad_Injected", identity_euler)
+# Initializing the Karma manager resolves dungeon collision layers. This fixture exercises
+# no physics: like an unregistered layer, each lookup contributes an empty mask.
+@ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p)
+def no_physics_layer(_name):
+    return -1
+
+mono.mono_add_internal_call(b"UnityEngine.LayerMask::NameToLayer_Injected", no_physics_layer)
 assembly = mono.mono_domain_assembly_open(domain, str(runner).encode())
 if not assembly:
     raise SystemExit("Could not load compatibility check assembly")

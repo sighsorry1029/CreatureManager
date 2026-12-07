@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.18
+
+- Karma no longer requires the killing blow. A player, tame or PlayerSpawned creature can qualify a death by dealing damage in the previous 60 seconds. Repeated hits from the same contributor refresh the record at most once per second, with one extra second of credit. Applying poison, fire or spirit damage can count; later automatic ticks do not refresh credit.
+- Omen targets only the last real player who dealt qualifying damage. They must still be alive, connected, in the same realm and within 64 metres of the death; another nearby player does not take their place. Reaping keeps its existing nearby-death rule.
+- Remove the dungeon Enforcer spawn delay and countdown. Eligible periodic and Omen summons spawn as soon as placement succeeds; the existing limits, costs and cooldown rules still apply.
+
+Update the server and all clients together: the creature death report format has changed.
+
 ## 1.3.17
 
 - Reduce repeated prefab searches when generating creature, attack, loadout and projectile references. Related exports reuse the same prefab lists.

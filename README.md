@@ -82,7 +82,7 @@ Open the in-game Compendium and select **Combat Modifiers** to see what each ena
 | <img src="https://i.ibb.co/SXqZd5Pq/vampiric.png" width="32" height="32" alt="Vampiric icon"> **Vampiric** | Heals from health lost to its direct hits. |
 | <img src="https://i.ibb.co/Jw9yV49Z/reaping.png" width="32" height="32" alt="Reaping icon"> **Reaping** | Feeds on nearby deaths to heal and grow stronger, whoever made the kill. |
 | <img src="https://i.ibb.co/Gfqc089L/blink.png" width="32" height="32" alt="Blink icon"> **Blink** | Teleports close to its target after becoming alert. |
-| <img src="https://i.ibb.co/ZpnXrfGq/omen.png" width="32" height="32" alt="Omen icon"> **Omen** | Killing this creature can trigger an Enforcer check, including when a player's poison, fire, or spirit damage contributes to the lethal tick. |
+| <img src="https://i.ibb.co/ZpnXrfGq/omen.png" width="32" height="32" alt="Omen icon"> **Omen** | Can trigger an Enforcer check near the last player who damaged it within 60 seconds (1-second grace), if that player is still within 64m. |
 | <img src="https://i.ibb.co/spF4n7Wg/juggernaut.png" width="32" height="32" alt="Juggernaut icon"> **Juggernaut** | Knocks players back with heavy hits and resists incoming knockback. |
 | <img src="https://i.ibb.co/TBCgrbkt/blamer.png" width="32" height="32" alt="Blamer icon"> **Blamer** | Flees when wounded and raises regional Karma until it reaches its Karma cap. |
 
@@ -120,7 +120,7 @@ Kills raise Karma in the surrounding area. Higher Karma can add levels to future
 
 ![Black Forest dungeon Enforcer encounter](https://i.ibb.co/bjRJt0s9/blackforestdungeonenforcer.gif)
 
-*A Black Forest dungeon hunt. By default, the warning gives you five seconds before the Enforcer and its minions appear.*
+*A Black Forest dungeon hunt. The Enforcer and its minions can appear as soon as the encounter conditions are met.*
 
 | Swamp hunt | Mountain hunt |
 | --- | --- |

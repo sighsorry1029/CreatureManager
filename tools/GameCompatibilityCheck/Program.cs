@@ -65,7 +65,7 @@ internal static class Program
         StateOwnershipContracts.Run(plugin);
         LootContracts.Run(plugin, dropThatPath);
         ManagedContracts.Run(plugin);
-        DotAttributionContracts.Run(plugin);
+        RecentContributionContracts.Run(plugin);
         ReapingContracts.Run(plugin);
         ReflectionContracts.Run(plugin);
         ModifierEffectContracts.Run(plugin);
@@ -74,7 +74,7 @@ internal static class Program
         LevelModeContracts.Run(plugin);
         BossBlockerContracts.Run(plugin);
         ModifierLimitContracts.Run(plugin);
-        EnforcerDelayContracts.Run(plugin);
+        EnforcerSummonContracts.Run(plugin);
         DungeonPlacementContracts.Run(plugin);
         SpawnBlockerContracts.Run(plugin);
         DungeonBlinkContracts.Run(plugin);

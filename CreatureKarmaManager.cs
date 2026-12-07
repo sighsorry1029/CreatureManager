@@ -39,10 +39,22 @@ internal static class CreatureKarmaManager
     private const string EnforcerPresenceZoneXKey = "CreatureManager_KarmaEnforcerPresenceZoneX";
     private const string EnforcerPresenceZoneYKey = "CreatureManager_KarmaEnforcerPresenceZoneY";
     private const string PlayerDeathRpc = "CreatureManager_KarmaPlayerDeath";
-    private const string CreatureDeathRpc = "CreatureManager_KarmaCreatureDeath";
+    private const string CreatureDeathRpc = "CreatureManager_KarmaCreatureContributionDeath";
+    private const long ContributionWindow = 60L * TimeSpan.TicksPerSecond;
+    // One write interval of grace covers a real hit skipped just before the next refresh.
+    private const long ContributionRefreshInterval = TimeSpan.TicksPerSecond;
+    private const float OmenContributionRange = 64f;
+    private static readonly int AnimatedDeathTime = "CM_KarmaAnimatedDeathTime".GetStableHashCode();
+    private static readonly int AnimatedDeathPosition = "CM_KarmaAnimatedDeathPosition".GetStableHashCode();
+    private static readonly int AnimatedPlayerNear = "CM_KarmaAnimatedPlayerNear".GetStableHashCode();
+    private static readonly int ContributionSession = "CM_KarmaContributionSession".GetStableHashCode();
+    private static long disabledSession, disabledAt;
+    private static readonly int PlayerHitTime = "CM_KarmaPlayerHitTime".GetStableHashCode();
+    private static readonly int AllyHitTime = "CM_KarmaAllyHitTime".GetStableHashCode();
+    private static readonly KeyValuePair<int, int> PlayerHitSource = ZDO.GetHashZDOID("CM_KarmaPlayerHitSource");
+    private static readonly KeyValuePair<int, int> AllyHitSource = ZDO.GetHashZDOID("CM_KarmaAllyHitSource");
     private const string BlockerObservationRpc = "CreatureManager_KarmaBlockerObservation";
     private const string CenterQuoteRpc = "CreatureManager_KarmaCenterQuote";
-    private const string EnforcerWarningMessage = "$cm_message_enforcer_warning";
     private const string KarmaStatusRequestRpc = "CreatureManager_KarmaStatusRequest";
     private const string KarmaStatusResponseRpc = "CreatureManager_KarmaStatusResponse";
     private const float KarmaStatusRequestInterval = 1f;
@@ -125,7 +137,6 @@ internal static class CreatureKarmaManager
     private static readonly Dictionary<int, ResolvedEnforcerSettings> RuntimeEnforcerSettings = new();
     private static readonly Dictionary<int, List<EnforcerLootDefinition>> RuntimeEnforcerLoot = new();
     private static readonly HashSet<ZDOID> TrackedEnforcerZdoIds = new();
-    private static readonly List<EnforcerSummonPlan> PendingEnforcerSummons = new();
     private static readonly Dictionary<ZDOID, float> EnforcerNoPlayerSince = new();
     private static readonly List<EnforcerPlayerPresence> EnforcerPlayerPresenceBuffer = new();
     private static readonly HashSet<ZDOID> EnforcerPlayerPresenceIds = new();
@@ -206,9 +217,8 @@ internal static class CreatureKarmaManager
         internal bool Boss;
         internal bool Enforcer;
         internal bool KarmaSummoned;
-        internal bool PlayerAttributedKill;
-        internal ZDOID PlayerKillerId;
-        internal CreatureModifierManager.DeathAttributionKind AttributionKind;
+        internal ZDOID OmenPlayerId;
+        internal Vector3 OmenDeathPosition;
         internal float OmenChance;
         internal uint Epoch;
     }
@@ -219,7 +229,7 @@ internal static class CreatureKarmaManager
         FeatureDisabled,
         ServerUnavailable,
         KillerUnavailable,
-        KillerChangedRealm,
+        KillerOutOfRange,
         BiomeNotConfigured,
         BiomeDisabled,
         NoCandidates,
@@ -232,25 +242,6 @@ internal static class CreatureKarmaManager
         NoSpawnPosition,
         SectorStateCapacity,
         SpawnFailed
-    }
-
-    // Selected once. Keep positions and resolved rules through the delay, without retaining
-    // a Unity prefab object or rerolling the encounter when players move.
-    private sealed class EnforcerSummonPlan
-    {
-        internal EnforcerCandidateDefinition Candidate = null!;
-        internal ResolvedEnforcerSettings Settings = null!;
-        internal Vector3 SpawnPosition;
-        internal Vector3 PlayerPosition;
-        internal Vector3 StatePosition;
-        internal ZDOID ExcludedCharacterId;
-        internal HashSet<string>? RegionZoneKeys;
-        internal string SectorKey = "";
-        internal float SpawnAt;
-        internal bool Dungeon;
-        internal bool IgnoreCooldown;
-        internal bool IgnoreRequiredKarma;
-        internal bool Forced;
     }
 
     private static bool IsKarmaSystemEnabled()
@@ -370,6 +361,7 @@ internal static class CreatureKarmaManager
 
     internal static void ResetRuntimeState()
     {
+        disabledSession = disabledAt = 0;
         DungeonDiagnostics.Reset();
         unchecked
         {
@@ -387,7 +379,6 @@ internal static class CreatureKarmaManager
         RuntimeEnforcerSettings.Clear();
         RuntimeEnforcerLoot.Clear();
         TrackedEnforcerZdoIds.Clear();
-        PendingEnforcerSummons.Clear();
         EnforcerNoPlayerSince.Clear();
         EnforcerPlayerPresenceBuffer.Clear();
         EnforcerPlayerPresenceIds.Clear();
@@ -577,18 +568,193 @@ DeepNorth:
         }
     }
 
-    internal static void RecordDeath(
-        Character character,
-        CreatureModifierManager.FinalDeathAttribution attribution)
+    // World time and server session ID are shared by successive simulation owners.
+    // A pet never replaces or refreshes the last real player.
+    internal struct RecentContributions
     {
-        if (!IsKarmaSystemEnabled() ||
-            character == null ||
-            character.IsPlayer() ||
-            character.IsTamed() ||
-            !attribution.HasRewardSource)
+        internal long Session, DeathTime, PlayerTime, AllyTime;
+        internal ZDOID PlayerId, AllyId;
+        internal bool PlayerNearAtDeath;
+        internal Vector3 DeathPosition;
+        internal bool HasPlayer => PlayerId != ZDOID.None && Recent(PlayerTime, DeathTime);
+        internal bool HasAlly => AllyId != ZDOID.None && Recent(AllyTime, DeathTime);
+        internal static bool Recent(long hit, long death) =>
+            hit > 0 && death >= hit && death - hit <= ContributionWindow + ContributionRefreshInterval;
+
+        internal void Write(ZPackage package)
         {
-            return;
+            package.Write(Session);
+            package.Write(DeathTime);
+            package.Write(PlayerId);
+            package.Write(PlayerTime);
+            package.Write(AllyId);
+            package.Write(AllyTime);
+            package.Write(PlayerNearAtDeath);
+            package.Write(DeathPosition);
         }
+
+        internal static RecentContributions Read(ZPackage package) => new()
+        {
+            Session = package.ReadLong(), DeathTime = package.ReadLong(),
+            PlayerId = package.ReadZDOID(), PlayerTime = package.ReadLong(),
+            AllyId = package.ReadZDOID(), AllyTime = package.ReadLong(),
+            PlayerNearAtDeath = package.ReadBool(), DeathPosition = package.ReadVector3()
+        };
+    }
+
+    private static long GetContributionSession(ZNet net) =>
+        net.IsServer() ? ZNet.GetUID() : net.GetServerPeer()?.m_uid ?? 0L;
+
+    internal static void OnKarmaModeChanged(object sender, EventArgs args)
+    {
+        if (IsKarmaSystemEnabled() || ZNet.instance == null)
+            return;
+        disabledSession = GetContributionSession(ZNet.instance);
+        disabledAt = ZNet.instance.GetTime().Ticks;
+        unchecked { CreatureDeathEpoch++; }
+    }
+
+    private static void RejectBeforeDisable(ref RecentContributions credit)
+    {
+        if (credit.Session != disabledSession)
+            return;
+        if (credit.PlayerTime <= disabledAt) credit.PlayerTime = 0;
+        if (credit.AllyTime <= disabledAt) credit.AllyTime = 0;
+    }
+
+    internal static void RecordContribution(Character victim, HitData hit)
+    {
+        if (!IsKarmaSystemEnabled() || hit.m_attacker == ZDOID.None || victim.IsPlayer() || victim.IsTamed() ||
+            victim.m_nview == null || !victim.m_nview.IsValid() || !victim.m_nview.IsOwner() || ZNet.instance == null)
+            return;
+
+        Character source = hit.GetAttacker();
+        if (source == null || source == victim)
+            return;
+        bool player = source.IsPlayer();
+        if (!player && !source.IsTamed() && source.GetFaction() != Character.Faction.PlayerSpawned)
+            return;
+
+        long session = GetContributionSession(ZNet.instance);
+        long now = ZNet.instance.GetTime().Ticks;
+        if (session != 0 && now > 0)
+            WriteContribution(victim.m_nview.GetZDO(), session, now, hit.m_attacker, player);
+    }
+
+    private static void WriteContribution(ZDO zdo, long session, long now, ZDOID source, bool player)
+    {
+        int timeKey = player ? PlayerHitTime : AllyHitTime;
+        KeyValuePair<int, int> sourceKey = player ? PlayerHitSource : AllyHitSource;
+        long previous = zdo.GetLong(ContributionSession);
+        if (previous != session)
+        {
+            if (previous != 0)
+            {
+                zdo.Set(player ? AllyHitTime : PlayerHitTime, 0L);
+                ClearAnimatedDeath(zdo);
+            }
+            zdo.Set(ContributionSession, session);
+        }
+        else
+        {
+            long last = zdo.GetLong(timeKey);
+            if (last > 0 && (session != disabledSession || last > disabledAt) &&
+                now >= last && now - last < ContributionRefreshInterval && zdo.GetZDOID(sourceKey) == source)
+                return;
+        }
+        zdo.Set(sourceKey, source);
+        zdo.Set(timeKey, now);
+    }
+
+    private static RecentContributions ReadContributions(ZDO zdo, long session, long deathTime) =>
+        session == 0 || zdo.GetLong(ContributionSession) != session ? default : new RecentContributions
+        {
+            Session = session, DeathTime = deathTime,
+            PlayerId = zdo.GetZDOID(PlayerHitSource), PlayerTime = zdo.GetLong(PlayerHitTime),
+            AllyId = zdo.GetZDOID(AllyHitSource), AllyTime = zdo.GetLong(AllyHitTime)
+        };
+
+    internal static RecentContributions CaptureRecentContributions(Character victim)
+    {
+        if (!IsKarmaSystemEnabled() || victim == null || victim.IsPlayer() || victim.IsTamed() ||
+            ZNet.instance == null || victim.m_nview == null || !victim.m_nview.IsValid() || !victim.m_nview.IsOwner())
+            return default;
+        ZDO zdo = victim.m_nview.GetZDO();
+        long session = GetContributionSession(ZNet.instance);
+        long frozen = zdo.GetLong(ContributionSession) == session ? zdo.GetLong(AnimatedDeathTime) : 0L;
+        RecentContributions credit = ReadContributions(zdo, session, frozen > 0 ? frozen : ZNet.instance.GetTime().Ticks);
+        RejectBeforeDisable(ref credit);
+        if (frozen > 0)
+        {
+            credit.DeathPosition = zdo.GetVec3(AnimatedDeathPosition, Vector3.zero);
+            credit.PlayerNearAtDeath = zdo.GetBool(AnimatedPlayerNear);
+            return credit;
+        }
+        credit.DeathPosition = victim.transform.position;
+        if (credit.HasPlayer && IsEnforcerEnabled() && CreatureModifierManager.TryGetOmenEnforcerChance(zdo, out _) &&
+            ZDOMan.instance?.GetZDO(credit.PlayerId) is ZDO player)
+        {
+            credit.PlayerNearAtDeath = IsPlayerCharacterZdo(player) && !player.GetBool(ZDOVars.s_dead) &&
+                player.GetFloat(ZDOVars.s_health, float.PositiveInfinity) > 0f && InOmenRange(player.GetPosition(), credit.DeathPosition);
+        }
+        return credit;
+    }
+
+    // CheckDeath has committed to death but OnDeath can follow several seconds later.
+    // Only freeze evidence; all rewards still require the normal authorized OnDeath path.
+    internal static void FreezeAnimatedDeath(Character victim)
+    {
+        if (!victim.IsDead() || victim.GetHealth() > 0f) return;
+        RecentContributions credit = CaptureRecentContributions(victim);
+        if ((!credit.HasPlayer && !credit.HasAlly) || !IsFinite(credit.DeathPosition)) return;
+        ZDO zdo = victim.m_nview.GetZDO();
+        if (zdo.GetLong(AnimatedDeathTime) == 0)
+        {
+            zdo.Set(AnimatedDeathPosition, credit.DeathPosition);
+            zdo.Set(AnimatedPlayerNear, credit.PlayerNearAtDeath);
+            zdo.Set(AnimatedDeathTime, credit.DeathTime);
+        }
+    }
+
+    internal static void UnfreezeIfRecovered(Character victim, float health)
+    {
+        if (health > 0f && !victim.IsPlayer() && victim.m_nview != null && victim.m_nview.IsValid() &&
+            victim.m_nview.IsOwner() && victim.m_nview.GetZDO() is ZDO zdo &&
+            zdo.GetLong(AnimatedDeathTime) != 0 && victim.GetHealth() > 0f)
+            ClearAnimatedDeath(zdo);
+    }
+
+    private static void ClearAnimatedDeath(ZDO zdo)
+    {
+        if (zdo.GetLong(AnimatedDeathTime) != 0)
+            zdo.Set(AnimatedDeathTime, 0L);
+    }
+
+    private static bool MatchesAnimatedDeath(ZDO zdo, RecentContributions credit) =>
+        zdo.GetLong(ContributionSession) == credit.Session && zdo.GetLong(AnimatedDeathTime) == credit.DeathTime &&
+        zdo.GetBool(AnimatedPlayerNear) == credit.PlayerNearAtDeath &&
+        (zdo.GetVec3(AnimatedDeathPosition, Vector3.zero) - credit.DeathPosition).sqrMagnitude < 0.001f;
+
+    // An unsynchronized last hit need not already be present on the server. A known newer
+    // (or contemporaneous, conflicting) record cannot certify an older or different source.
+    private static bool ConsistentSource(ZDO zdo, RecentContributions credit, bool player)
+    {
+        if (zdo.GetLong(ContributionSession) != credit.Session) return true;
+        long stamp = player ? credit.PlayerTime : credit.AllyTime;
+        long known = zdo.GetLong(player ? PlayerHitTime : AllyHitTime);
+        return known < stamp || known == stamp && zdo.GetZDOID(player ? PlayerHitSource : AllyHitSource) ==
+            (player ? credit.PlayerId : credit.AllyId);
+    }
+
+    private static bool InOmenRange(Vector3 player, Vector3 death) =>
+        IsFinite(player) && IsFinite(death) && GetKarmaRealm(player) == GetKarmaRealm(death) &&
+        (player - death).sqrMagnitude <= OmenContributionRange * OmenContributionRange;
+
+    internal static void RecordDeath(Character character, RecentContributions attribution)
+    {
+        if (!IsKarmaSystemEnabled() || character == null || character.IsPlayer() || character.IsTamed() ||
+            (!attribution.HasPlayer && !attribution.HasAlly))
+            return;
 
         ZNetView? nview = character.m_nview;
         if (nview == null || !nview.IsValid() || !nview.IsOwner())
@@ -613,8 +779,7 @@ DeepNorth:
             if (TryBuildCreatureDeathContext(
                     zdo,
                     character,
-                    attribution.RewardSource,
-                    attribution.Kind,
+                    attribution,
                     deathPosition,
                     out CreatureDeathContext context))
             {
@@ -631,13 +796,9 @@ DeepNorth:
 
         ZPackage package = new();
         package.Write(zdo.m_uid);
-        package.Write(attribution.RewardSource);
-        package.Write((int)attribution.Kind);
+        attribution.Write(package);
         package.Write(deathPosition);
-        ZRoutedRpc.instance.InvokeRoutedRPC(
-            ZRoutedRpc.instance.GetServerPeerID(),
-            CreatureDeathRpc,
-            package);
+        ZRoutedRpc.instance.InvokeRoutedRPC(CreatureDeathRpc, package);
     }
 
     private static void RecordPlayerDeath(Character player)
@@ -714,18 +875,17 @@ DeepNorth:
         try
         {
             ZDOID deadId = package.ReadZDOID();
-            ZDOID sourceId = package.ReadZDOID();
-            int kindValue = package.ReadInt();
+            RecentContributions credit = RecentContributions.Read(package);
+            RejectBeforeDisable(ref credit);
             Vector3 reportedPosition = package.ReadVector3();
-            if (deadId == ZDOID.None ||
-                sourceId == ZDOID.None ||
-                sourceId == deadId ||
-                !Enum.IsDefined(typeof(CreatureModifierManager.DeathAttributionKind), kindValue) ||
-                kindValue == (int)CreatureModifierManager.DeathAttributionKind.None ||
-                !IsFinite(reportedPosition))
-            {
+            long received = ZNet.instance.GetTime().Ticks;
+            // Age is measured at death; allow modest network/clock skew for the report itself.
+            if (deadId == ZDOID.None || package.GetPos() != package.Size() ||
+                credit.Session == 0 || credit.Session != GetContributionSession(ZNet.instance) ||
+                credit.DeathTime <= 0 || !IsFinite(credit.DeathPosition) ||
+                credit.DeathTime > received + 3L * TimeSpan.TicksPerSecond ||
+                (!credit.HasPlayer && !credit.HasAlly) || !IsFinite(reportedPosition))
                 return;
-            }
 
             ZDO deadZdo = ZDOMan.instance.GetZDO(deadId);
             if (deadZdo == null ||
@@ -734,6 +894,9 @@ DeepNorth:
                 !IsFinite(deadZdo.GetPosition()) ||
                 (deadZdo.GetPosition() - reportedPosition).sqrMagnitude >
                 CreatureDeathPositionTolerance * CreatureDeathPositionTolerance ||
+                ((credit.DeathTime < received - 10L * TimeSpan.TicksPerSecond ||
+                  (deadZdo.GetPosition() - credit.DeathPosition).sqrMagnitude > CreatureDeathPositionTolerance * CreatureDeathPositionTolerance)
+                 && !MatchesAnimatedDeath(deadZdo, credit)) ||
                 ServerProcessedCreatureDeaths.ContainsKey(deadId) ||
                 ServerPendingCreatureDeaths.Contains(deadId) ||
                 ServerPendingCreatureDeaths.Count >= MaximumPendingCreatureDeaths ||
@@ -751,8 +914,7 @@ DeepNorth:
             if (!TryBuildCreatureDeathContext(
                     deadZdo,
                     deadCharacter,
-                    sourceId,
-                    (CreatureModifierManager.DeathAttributionKind)kindValue,
+                    credit,
                     reportedPosition,
                     out CreatureDeathContext context))
             {
@@ -841,23 +1003,21 @@ DeepNorth:
     private static bool TryBuildCreatureDeathContext(
         ZDO deadZdo,
         Character? deadCharacter,
-        ZDOID sourceId,
-        CreatureModifierManager.DeathAttributionKind attributionKind,
+        RecentContributions credit,
         Vector3 reportedPosition,
         out CreatureDeathContext context)
     {
         context = null!;
-        if (deadZdo == null ||
-            sourceId == ZDOID.None ||
-            sourceId == deadZdo.m_uid ||
-            attributionKind == CreatureModifierManager.DeathAttributionKind.None ||
-            !IsFinite(reportedPosition) ||
+        if (deadZdo == null || !IsFinite(reportedPosition) ||
             deadZdo.GetBool(ZDOVars.s_tamed, deadCharacter != null && deadCharacter.IsTamed()) ||
-            ZNetScene.instance == null ||
-            !TryValidatePlayerSideDeathSource(sourceId, out bool sourceIsPlayer))
-        {
+            ZNetScene.instance == null)
             return false;
-        }
+
+        bool player = credit.HasPlayer && credit.PlayerId != deadZdo.m_uid && ConsistentSource(deadZdo, credit, true) &&
+                      TryValidatePlayerSideDeathSource(credit.PlayerId, out bool isPlayer) && isPlayer;
+        if (!player && !(credit.HasAlly && credit.AllyId != deadZdo.m_uid && ConsistentSource(deadZdo, credit, false) &&
+            TryValidatePlayerSideDeathSource(credit.AllyId, out bool allyIsPlayer) && !allyIsPlayer))
+            return false;
 
         GameObject prefabObject = ZNetScene.instance.GetPrefab(deadZdo.GetPrefab());
         Character? prefabCharacter = prefabObject != null ? prefabObject.GetComponent<Character>() : null;
@@ -868,15 +1028,13 @@ DeepNorth:
 
         bool boss = deadCharacter != null ? deadCharacter.IsBoss() : prefabCharacter.IsBoss();
         bool enforcer = deadZdo.GetBool(EnforcerKey, false);
-        bool playerAttributedKill = sourceIsPlayer &&
-                                    attributionKind is CreatureModifierManager.DeathAttributionKind.Direct or
-                                        CreatureModifierManager.DeathAttributionKind.Delayed;
         float omenChance = 0f;
-        if (playerAttributedKill &&
-            CreatureLevelManager.AllowsModifierEffects(deadZdo, boss, enforcer))
-        {
-            CreatureModifierManager.TryGetOmenEnforcerChance(deadZdo, out omenChance);
-        }
+        if (player && credit.PlayerNearAtDeath && IsEnforcerEnabled() &&
+            CreatureLevelManager.AllowsModifierEffects(deadZdo, boss, enforcer) &&
+            CreatureModifierManager.TryGetOmenEnforcerChance(deadZdo, out float chance) && chance > 0f &&
+            TryFindConnectedAlivePlayer(credit.PlayerId, out ConnectedPlayerContext recipient) &&
+            InOmenRange(recipient.Position, credit.DeathPosition))
+            omenChance = chance;
 
         context = new CreatureDeathContext
         {
@@ -888,9 +1046,8 @@ DeepNorth:
             Enforcer = enforcer,
             KarmaSummoned = deadZdo.GetBool(EnforcerSummonedKey, false) ||
                             (deadCharacter != null && IsRuntimeSummonedCreature(deadCharacter)),
-            PlayerAttributedKill = playerAttributedKill,
-            PlayerKillerId = playerAttributedKill ? sourceId : ZDOID.None,
-            AttributionKind = attributionKind,
+            OmenPlayerId = omenChance > 0f ? credit.PlayerId : ZDOID.None,
+            OmenDeathPosition = credit.DeathPosition,
             OmenChance = omenChance,
             Epoch = CreatureDeathEpoch
         };
@@ -940,19 +1097,19 @@ DeepNorth:
             }
         }
 
-        if (context.PlayerAttributedKill &&
+        if (context.OmenPlayerId != ZDOID.None &&
             IsEnforcerEnabled() &&
             context.OmenChance > 0f &&
             UnityEngine.Random.Range(0f, 1f) < context.OmenChance)
         {
             bool accepted = TryForceEnforcerSummonNear(
-                context.PlayerKillerId,
+                context.OmenPlayerId,
                 context.DeadId,
-                GetKarmaRealm(context.Position),
+                context.OmenDeathPosition,
                 out EnforcerSummonFailure failure);
             string failureSuffix = accepted ? "" : $" reason={failure}";
             CreatureManagerPlugin.Log.LogInfo(
-                $"Karma Omen triggered by {context.Prefab}: attribution={context.AttributionKind} " +
+                $"Karma Omen triggered by {context.Prefab}: recent player contribution " +
                 $"chance={context.OmenChance:P0} accepted={accepted}{failureSuffix}");
         }
     }
@@ -1302,7 +1459,6 @@ DeepNorth:
 
         if (!IsEnforcerEnabled())
         {
-            PendingEnforcerSummons.Clear();
             EnforcerNoPlayerSince.Clear();
             LastEnforcerAbandonmentDespawnSeconds = -1;
             if (!EnforcerBootstrapScanPending || EnforcerBootstrapScanInitialized)
@@ -1319,7 +1475,6 @@ DeepNorth:
         }
 
         float now = Time.time;
-        UpdatePendingEnforcerSummons(now);
         if (EnforcerBootstrapScanPending)
         {
             if (AdvanceEnforcerBootstrapScan())
@@ -1970,7 +2125,7 @@ DeepNorth:
     private static bool TryForceEnforcerSummonNear(
         ZDOID killerId,
         ZDOID excludedDeadId,
-        KarmaRealm triggerRealm,
+        Vector3 deathPosition,
         out EnforcerSummonFailure failure)
     {
         failure = EnforcerSummonFailure.None;
@@ -1992,9 +2147,9 @@ DeepNorth:
             return false;
         }
 
-        if (GetKarmaRealm(player.Position) != triggerRealm)
+        if (!InOmenRange(player.Position, deathPosition))
         {
-            failure = EnforcerSummonFailure.KillerChangedRealm;
+            failure = EnforcerSummonFailure.KillerOutOfRange;
             return false;
         }
 
@@ -2791,69 +2946,12 @@ DeepNorth:
             }
         }
 
-        int delay = dungeonSummon ? Mathf.Clamp(CreatureManagerPlugin.DungeonEnforcerSpawnDelay?.Value ?? 7, 0, 30) : 0;
-        EnforcerSummonPlan plan = new()
-        {
-            Candidate = candidate,
-            Settings = resolvedSettings,
-            SpawnPosition = spawnPosition,
-            PlayerPosition = playerPosition,
-            StatePosition = statePosition,
-            ExcludedCharacterId = excludedCharacterId,
-            RegionZoneKeys = regionZoneKeys == null ? null : new HashSet<string>(regionZoneKeys, StringComparer.Ordinal),
-            SectorKey = sectorKey,
-            SpawnAt = now + delay,
-            Dungeon = dungeonSummon,
-            IgnoreCooldown = ignoreCooldown,
-            IgnoreRequiredKarma = ignoreRequiredKarma,
-            Forced = ignoreCooldown || ignoreChance || ignoreRequiredKarma
-        };
-        if (delay > 0)
-        {
-            PendingEnforcerSummons.Add(plan);
-            DungeonDiagnostics.Record(DungeonSpawnReason.Reserved, spawnPosition, bossPrefab);
-            BroadcastRegionalCenterMessage(EnforcerWarningMessage, playerPosition,
-                new HashSet<string>(StringComparer.Ordinal) { GetSectorKey(playerPosition) }, delay);
-            CreatureManagerPlugin.Log.LogInfo($"Karma Enforcer reserved: {summon.Boss} zone={sectorKey} delay={delay}s position={spawnPosition}");
-            return true;
-        }
-
-        return TrySpawnEnforcerEncounter(plan, now, playerPosition, out failure);
-    }
-
-    private static bool TrySpawnEnforcerEncounter(
-        EnforcerSummonPlan plan,
-        float now,
-        Vector3 playerPosition,
-        out EnforcerSummonFailure failure)
-    {
-        failure = EnforcerSummonFailure.None;
-        EnforcerSummonSet summon = plan.Candidate.Summon;
-        ResolvedEnforcerSettings resolvedSettings = plan.Settings;
-        Vector3 spawnPosition = plan.SpawnPosition;
-        if (!TryGetCreaturePrefab(summon.Boss, out GameObject bossPrefab))
+        if (!TrySpawnCreature(summon.Boss, bossPrefab, spawnPosition, playerPosition, markEnforcer: true, EnforcerNameSuffix, resolvedSettings, candidate.Loot, out Character boss))
         {
             failure = EnforcerSummonFailure.SpawnFailed;
             return false;
         }
-
-        lock (Sync)
-        {
-            // Sector state can be pruned while waiting; capacity must still be available
-            // before creating a creature whose cost/cooldown will need to be recorded.
-            if (!TryEnsureSectorStatesUnsafe(GetSectorKeys(plan.StatePosition).ToArray()))
-            {
-                failure = EnforcerSummonFailure.SectorStateCapacity;
-                return false;
-            }
-        }
-
-        if (!TrySpawnCreature(summon.Boss, bossPrefab, spawnPosition, playerPosition, markEnforcer: true, EnforcerNameSuffix, resolvedSettings, plan.Candidate.Loot, out Character boss))
-        {
-            failure = EnforcerSummonFailure.SpawnFailed;
-            return false;
-        }
-        if (plan.Dungeon) DungeonDiagnostics.Record(DungeonSpawnReason.Spawned, spawnPosition, bossPrefab);
+        if (dungeonSummon) DungeonDiagnostics.Record(DungeonSpawnReason.Spawned, spawnPosition, bossPrefab);
 
         foreach (EnforcerMinionDefinition minion in summon.Minions)
         {
@@ -2866,7 +2964,7 @@ DeepNorth:
             for (int i = 0; i < minion.Count; i++)
             {
                 Vector3 minionPosition;
-                if (plan.Dungeon)
+                if (dungeonSummon)
                 {
                     if (!TryFindDungeonMinionPosition(
                             minionPrefab,
@@ -2905,152 +3003,17 @@ DeepNorth:
             }
         }
 
-        float karma;
         float remainingKarma;
         lock (Sync)
         {
-            karma = GetBestStateUnsafe(plan.StatePosition, out _).Karma;
-            remainingKarma = ApplyEnforcerCostUnsafe(plan.StatePosition, now, resolvedSettings);
+            karma = GetBestStateUnsafe(statePosition, out _).Karma;
+            remainingKarma = ApplyEnforcerCostUnsafe(statePosition, now, resolvedSettings);
         }
 
-        CreatureManagerPlugin.Log.LogInfo($"Karma Enforcer summoned: {GetPrefabName(boss)} zone={plan.SectorKey} karma={karma:0.#}->{remainingKarma:0.#} forced={plan.Forced}");
-        BroadcastRegionalCenterQuote(EnforcerSpawnQuotes, plan.StatePosition, plan.RegionZoneKeys);
+        CreatureManagerPlugin.Log.LogInfo($"Karma Enforcer summoned: {GetPrefabName(boss)} zone={sectorKey} karma={karma:0.#}->{remainingKarma:0.#} forced={ignoreCooldown || ignoreChance || ignoreRequiredKarma}");
+        BroadcastRegionalCenterQuote(EnforcerSpawnQuotes, statePosition, regionZoneKeys);
 
         return true;
-    }
-
-    private static void UpdatePendingEnforcerSummons(float now)
-    {
-        if (PendingEnforcerSummons.Count == 0)
-        {
-            return;
-        }
-
-        List<ConnectedPlayerContext> players = GetConnectedAlivePlayerContexts();
-        for (int index = 0; index < PendingEnforcerSummons.Count;)
-        {
-            EnforcerSummonPlan plan = PendingEnforcerSummons[index];
-            ConnectedPlayerContext? target = FindPendingEnforcerTarget(plan, players);
-            EnforcerSummonFailure failure = GetPendingEnforcerFailure(plan, target, now);
-            if (failure == EnforcerSummonFailure.None && now < plan.SpawnAt)
-            {
-                index++;
-                continue;
-            }
-
-            // Remove before any spawn or callback: failed/canceled reservations never retry,
-            // and another maintenance tick cannot charge or create the same encounter twice.
-            PendingEnforcerSummons.RemoveAt(index);
-            if (failure == EnforcerSummonFailure.None)
-            {
-                if (!TryGetCreaturePrefab(plan.Candidate.Summon.Boss, out GameObject prefab) ||
-                    !IsReservedDungeonPositionValid(prefab, plan.SpawnPosition, target!.Position))
-                {
-                    failure = EnforcerSummonFailure.NoSpawnPosition;
-                }
-                else if (TrySpawnEnforcerEncounter(plan, now, target!.Position, out failure))
-                {
-                    continue;
-                }
-            }
-
-            if (DungeonDiagnostics.Enabled)
-                DungeonDiagnostics.Record(DungeonSpawnReason.ReservationCanceled, plan.SpawnPosition,
-                    detail: plan.Candidate.Summon.Boss + ":" + failure);
-            CreatureManagerPlugin.Log.LogDebug($"Karma Enforcer reservation canceled: {plan.Candidate.Summon.Boss} zone={plan.SectorKey} reason={failure}");
-        }
-    }
-
-    private static ConnectedPlayerContext? FindPendingEnforcerTarget(
-        EnforcerSummonPlan plan,
-        IReadOnlyList<ConnectedPlayerContext> players)
-    {
-        Vector2i anchorZone = ZoneSystem.GetZone(plan.PlayerPosition).ToVector2i();
-        ConnectedPlayerContext? nearest = null;
-        float nearestDistance = float.PositiveInfinity;
-        foreach (ConnectedPlayerContext player in players)
-        {
-            // Match the existing interior anchor-zone contract; adjacent dungeons or an
-            // outdoor player in the broader Karma region cannot keep this reservation alive.
-            Vector2i zone = ZoneSystem.GetZone(player.Position).ToVector2i();
-            if (!IsLikelyDungeonPosition(player.Position) || zone.x != anchorZone.x || zone.y != anchorZone.y)
-            {
-                continue;
-            }
-
-            float distance = (player.Position - plan.SpawnPosition).sqrMagnitude;
-            if (distance < nearestDistance)
-            {
-                nearest = player;
-                nearestDistance = distance;
-            }
-        }
-
-        return nearest;
-    }
-
-    private static EnforcerSummonFailure GetPendingEnforcerFailure(
-        EnforcerSummonPlan plan, ConnectedPlayerContext? target, float now)
-    {
-        if (!IsEnforcerEnabled())
-        {
-            return EnforcerSummonFailure.FeatureDisabled;
-        }
-
-        if (target == null)
-        {
-            return EnforcerSummonFailure.KillerUnavailable;
-        }
-
-        // Reservations have already passed the combined active+pending admission check.
-        // Execute them sequentially against live creatures, so a lowered cap cancels extras.
-        EnforcerSummonFailure failure = GetEnforcerBlockerFailure(
-            plan.StatePosition, plan.RegionZoneKeys, plan.ExcludedCharacterId, includePending: false);
-        if (failure != EnforcerSummonFailure.None)
-        {
-            return failure;
-        }
-
-        lock (Sync)
-        {
-            if (!plan.IgnoreCooldown && GetRemainingEnforcerCooldownUnsafe(
-                    plan.StatePosition, now, plan.Settings, plan.RegionZoneKeys) > 0f)
-            {
-                return EnforcerSummonFailure.Cooldown;
-            }
-
-            if (!plan.IgnoreRequiredKarma && GetBestStateUnsafe(plan.StatePosition, out _).Karma < plan.Settings.RequiredKarma)
-            {
-                return EnforcerSummonFailure.NoEligibleCandidate;
-            }
-        }
-
-        return EnforcerSummonFailure.None;
-    }
-
-    private static bool IsReservedDungeonPositionValid(GameObject prefab, Vector3 position, Vector3 target)
-    {
-        if (!IsSameDungeonZone(target, position))
-        {
-            return false;
-        }
-
-        if (ZoneSystem.instance == null || !ZoneSystem.instance.IsZoneLoaded(position))
-        {
-            // A dedicated server may not have dungeon geometry loaded. Preserve the existing
-            // ZDO-anchor path, but require the anchor at this exact point; never pick a new one.
-            return TryFindDungeonZdoAnchorPosition(position, 0.1f, out Vector3 anchor) &&
-                   (anchor - position).sqrMagnitude <= 0.01f;
-        }
-
-        // Unlike the initial path search, this only validates: do not snap to the floor/navmesh
-        // or move the reserved position toward the player's new location.
-        Quaternion rotation = GetSpawnRotation(position, target);
-        float lift = GetDungeonSpawnFloorOffset(prefab, rotation);
-        Vector3 floorPoint = position - Vector3.up * lift;
-        return ZoneSystem.instance.GetSolidHeight(floorPoint, out float floorHeight, 1) &&
-               Mathf.Abs(floorHeight + lift - position.y) <= 1.25f &&
-               HasDungeonSpawnClearance(prefab, position, rotation);
     }
 
     private static Vector2 GetRandomHorizontalOffset(float minRadius, float maxRadius)
@@ -3419,8 +3382,7 @@ DeepNorth:
     private static EnforcerSummonFailure GetEnforcerBlockerFailure(
         Vector3 position,
         HashSet<string>? regionZoneKeys,
-        ZDOID excludedCharacterId,
-        bool includePending = true)
+        ZDOID excludedCharacterId)
     {
         GetEnforcerBlockerState(
             position,
@@ -3428,8 +3390,7 @@ DeepNorth:
             out bool hasNonEnforcerBoss,
             regionZoneKeys: regionZoneKeys,
             excludedCharacterId: excludedCharacterId);
-        int pendingEnforcers = includePending ? CountPendingEnforcers(position, regionZoneKeys) : 0;
-        if (activeEnforcers + pendingEnforcers >= GetMaximumEnforcersPerSector())
+        if (activeEnforcers >= GetMaximumEnforcersPerSector())
         {
             return EnforcerSummonFailure.ActiveEnforcerCap;
         }
@@ -3437,22 +3398,6 @@ DeepNorth:
         return ShouldBlockEnforcerWhileBossActive() && hasNonEnforcerBoss
             ? EnforcerSummonFailure.ActiveBoss
             : EnforcerSummonFailure.None;
-    }
-
-    private static int CountPendingEnforcers(Vector3 position, HashSet<string>? regionZoneKeys)
-    {
-        Vector2i zone = ZoneSystem.GetZone(position).ToVector2i();
-        KarmaRealm realm = GetKarmaRealm(position);
-        int count = 0;
-        foreach (EnforcerSummonPlan pending in PendingEnforcerSummons)
-        {
-            if (IsInEnforcerCheckRegion(pending.SpawnPosition, zone, realm, regionZoneKeys))
-            {
-                count++;
-            }
-        }
-
-        return count;
     }
 
     private static bool TryFindSummonPosition(
@@ -3835,7 +3780,7 @@ DeepNorth:
     {
         LocationFound, LocationMissing, LoadedGeometry, UnloadedAnchorFallback, AnchorFound, AnchorMissing,
         InvalidDungeonZone, FloorMissing, FloorHeight, CapsuleBlocked, PathAndLineBlocked, DirectRouteAccepted,
-        PositionFound, PlacementException, Reserved, ReservationCanceled, Spawned, MinionPositionMissing
+        PositionFound, PlacementException, Spawned, MinionPositionMissing
     }
 
     // Local, bounded observations only. No Unity objects, physics queries, RPCs or gameplay
@@ -5003,19 +4948,7 @@ DeepNorth:
         }
 
         string message = quotes[UnityEngine.Random.Range(0, quotes.Count)];
-        BroadcastRegionalCenterMessage(message, position, regionZoneKeys);
-    }
-
-    private static void BroadcastRegionalCenterMessage(
-        string message,
-        Vector3 position,
-        HashSet<string>? regionZoneKeys = null,
-        int warningSeconds = 0)
-    {
-        if (message.Length == 0 || !IsFinite(position))
-        {
-            return;
-        }
+        if (message.Length == 0) return;
 
         HashSet<string> targetZoneKeys = regionZoneKeys ??
                                          new HashSet<string>(GetSectorKeys(position), StringComparer.Ordinal);
@@ -5039,7 +4972,7 @@ DeepNorth:
 
                 if (localPlayer != null && player.CharacterId == localCharacterId)
                 {
-                    ShowLocalCenterQuote(message, warningSeconds);
+                    ShowLocalCenterQuote(message);
                     continue;
                 }
 
@@ -5052,10 +4985,6 @@ DeepNorth:
                 {
                     ZPackage package = new();
                     package.Write(message);
-                    if (message == EnforcerWarningMessage)
-                    {
-                        package.Write(warningSeconds);
-                    }
                     ZRoutedRpc.instance.InvokeRoutedRPC(
                         player.PeerUid,
                         CenterQuoteRpc,
@@ -5076,24 +5005,12 @@ DeepNorth:
             !fallbackPlayer.IsDead() &&
             targetZoneKeys.Contains(GetSectorKey(fallbackPlayer.transform.position)))
         {
-            ShowLocalCenterQuote(message, warningSeconds);
+            ShowLocalCenterQuote(message);
         }
     }
 
-    private static void ShowLocalCenterQuote(string message, int warningSeconds = 0)
+    private static void ShowLocalCenterQuote(string message)
     {
-        if (message == EnforcerWarningMessage)
-        {
-            if (warningSeconds < 1 || warningSeconds > 30)
-            {
-                return;
-            }
-
-            message = CreatureLocalization.Format("cm_message_enforcer_warning",
-                "Run while you can. I grant you {seconds} seconds.",
-                ("seconds", warningSeconds.ToString(CultureInfo.InvariantCulture)));
-        }
-
         if (message.Length > 0 && Player.m_localPlayer != null)
         {
             ((Character)Player.m_localPlayer).Message(
@@ -5115,8 +5032,7 @@ DeepNorth:
         try
         {
             string message = package.ReadString();
-            int warningSeconds = message == EnforcerWarningMessage ? package.ReadInt() : 0;
-            ShowLocalCenterQuote(message, warningSeconds);
+            if (package.GetPos() == package.Size()) ShowLocalCenterQuote(message);
         }
         catch
         {
@@ -5911,7 +5827,6 @@ DeepNorth:
         internal void Commit()
         {
             Settings = _settings;
-            PendingEnforcerSummons.Clear();
             ResetEnforcerBootstrapScan();
             DungeonDiagnostics.Reset();
         }
