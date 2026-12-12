@@ -1,6 +1,6 @@
 # Default YAML reference
 
-**CreatureManager 1.3.14.** These eight files match the first-launch templates. The [1.3.13 reference](https://github.com/sighsorry1029/CreatureManager/tree/4cd9b55/docs/defaults) uses the previous two-file layout. A missing `modifier.yml` is created with the full defaults on both fresh installs and upgrades. Existing files are preserved, including an empty `modifier.yml`. For custom values from older files, see the [modifier upgrade guide](../user-guide.md#modifier-rules-and-upgrades).
+These eight files match the current default templates. On the first local world or dedicated server startup with modifier defaults v2, CreatureManager backs up any existing `modifier.yml` (including an empty file) and installs the full v2 defaults. See the [modifier upgrade guide](../user-guide.md#modifier-rules-and-upgrades). The [1.3.13 reference](https://github.com/sighsorry1029/CreatureManager/tree/4cd9b55/docs/defaults) shows the older two-file layout.
 
 | File | Contents |
 | --- | --- |
@@ -17,9 +17,9 @@ Additional inactive examples are maintained in [creatures.sample.yml](../../defa
 
 ## Applying selected settings
 
-- Existing files under `BepInEx/config/CreatureManager/` are preserved by the mod. Compare and merge the entries you need; do not replace a customized file wholesale.
+- After the v2 upgrade, copy desired modifier rules from the timestamped backup into `modifier.yml`. Keep `modifier-defaults-version.txt` with the active file when moving your settings to another server.
 - Toxic Aura defaults to `0.1` poison strength. In `modifier.yml`, `toxicDeath` works as an alias, preserving chance and power but ignoring the former radius/effect. An explicit old `0.3` remains `0.3` and may be strong for the recurring aura: review any per-creature and Enforcer values copied into `modifier.yml` and change the second value to `0.1` if desired. Prefer the new form `toxicAura: 10, 0.1`; keep your existing chance instead of copying `10` blindly. In the same block, explicit `toxicAura` takes priority.
-- Blink always uses `fx_Adrenaline1`. Its old fourth tuple value, including `none`, is accepted but ignored; new templates use only chance, cooldown, and range.
+- Blink has built-in departure and arrival effects. Only chance, cooldown, and range are configurable. The old fourth value, including `none`, is ignored.
 - The new `levels.yml` leaves `Global.level` commented out. Published 1.3.3 generated an active `Global.level: [80, 20]`; that existing rule stays active until you remove/comment it yourself.
 - `Full + None` keeps game/other-mod levels only where no YAML level weights and no Karma/Enforcer bonus apply. Health, damage, scale, and modifier rules remain independent. This is not a switch to fully vanilla combat balance.
 - With no matching `scalePerLevel` value, both `Full` and `ExceptLevel` now use native prefab level sizes, including in dungeons. Published 1.3.4 supported this fallback only in `ExceptLevel`. Explicit `0` disables star growth; positive values retain CM's dungeon/saddle restrictions. Level one, missing prefab size entries, and stored modifier sizes are not migrated or reset.

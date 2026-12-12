@@ -8,6 +8,24 @@ overlap filter to PoV **Reeking** as well as **Rotten**. The YAML upgrade guidan
 in the [default configuration reference](defaults/README.md); the earlier verification
 records below retain their original version scope.
 
+## Modifier rewards
+
+The integration uses the higher of the two modifier counts in the PoV reward calculation. It applies in CM Full and ExceptLevel, including at zero stars and when both PoV modifiers-per-star settings are zero. PoV's difficulty and creature rarity systems must be active. PoV keeps its own modifier count for combat, the HUD and other callers.
+
+CM reads the completed modifier roll on the creature's ZDO. It ignores disabled effects, tamed creatures and Necromancer's raised copies. Spending the final Deathward or Necromancer charge still counts toward the reward. Turning off a creature category in CM removes its contribution. Existing PoV rewards remain available.
+
+The XP and quantity hook changes the input to `RarityRoll.ModRewardShare` before PoV applies its rate and cap. The separate essence hook fills an empty `ElementalEssences.Of` result with one of PoV's own families, checking CM Fire, Frost, Lightning, Toxic Aura (poison) and Spirit in that order. PoV handles eligibility, essence tiers, kill credit, transport and delivery. CM creates no additional reward RPC or item. Vanilla drops, star loot ownership and item rarity are unchanged.
+
+Managed tests cover both paths with PoV 7.5.4 and 7.5.5, and the XP and quantity path with 7.4.0 and 6.0.16, which lack the essence selector. In multiplayer, check a kill credited to a player other than the creature owner, including a mixed-element kill and a Necromancer revival. The offline tests do not run the network or deliver items.
+
+## PoV 7.5.4
+
+In CM Full mode, blood runes spent at a boss altar, a Blight altar or a Monolith add stars to the boss’s CM level. Hall Map and content-rule grants set their own star counts and retain PoV’s cap. CM recognizes the paid call sites and the assignment overload separately. Ownership checks, deferred grants and duplicate protection still apply. Off and ExceptLevel use PoV’s normal rune cap.
+
+The shared HUD reads PoV’s displayed slots. A fused modifier occupies one slot, so Swift and Charger display as a single Stampede icon when fused. Changing PoV’s New or Classic art pack refreshes ordinary icons on the same creature. PoV selects the art for each fusion. CM reuses decoded icons across HUDs and releases its status-icon sizing before PoV pools a view.
+
+Managed checks use the original PoV DLLs. The 7.5.4 DLL tested has SHA-256 `76961F7519BEE92958EA033AB2320641C3903FFB2C9557120DB9985E1AF6F698`. Compatibility is detected from the relevant methods and data. These checks cover additive and ordinary star grants, duplicate processing, fused and unfused icons, pack changes and icon reuse. Native rendering and network play still require an in-game check.
+
 ## PoV 6.0.7 update — CreatureManager 1.3.12, 2026-11-10
 
 The supplied original PoV 6.0.7 DLL has SHA-256
@@ -237,33 +255,44 @@ modifier mask once and removes the corresponding CM candidates:
 | --- | --- |
 | Swift | Swift |
 | Furious | Attack Speed |
+| Quickened | Attack Speed |
 | Armored | Armored |
 | Hardy | Regenerating |
-| Greedy | Vampiric |
+| Vampire (`Greedy`) | Vampiric |
 | Steadfast | Unflinching |
 | Piercing | Armor Piercing |
 | Burning | Fire |
 | Chilling | Frost |
 | Shocking | Lightning |
+| Haunting (`Spectral`) | Spirit |
 | Blink | Blink, outdoors only |
 | Mirror | Reflection |
 | Rotten | Toxic Aura |
 | Reeking | Toxic Aura |
+| Deathward | Soulbound |
+| Totemic | Soulbound |
+| Soul Eater (`SoulEater`) | Reaping |
+| Revenant | Deathward |
+| Voidcaller | Voidcaller |
 
-This is a gameplay policy to avoid overlapping concepts, not a claim that paired
-effects have identical formulas. In particular, Mirror reflects ranged hits and
-Reflection reacts to melee hits; Rotten leaves a poison pool, while Reeking and
-Toxic Aura apply poison around a living creature. Both poison effects exclude
-new CM Toxic Aura rolls. CM Blink remains eligible indoors because PoV 5.0.10's
-landing check rejects interiors. Other effects, including Vortex, Deathward,
-Adaptive and Chameleon, stay eligible.
+The filter compares gameplay roles. Mirror reflects ranged hits while Reflection
+reacts to melee hits. Rotten leaves a poison pool, while Reeking and Toxic Aura
+apply poison around a living creature. Either PoV poison effect excludes Toxic
+Aura. CM Blink remains eligible in dungeons because PoV rejects indoor landings.
+
+PoV Deathward protects linked allies, so it excludes CM Soulbound on the same
+creature. PoV Revenant is the self-revival effect that excludes CM Deathward.
+The filter does not change which allies Soulbound can link to. Separate creatures
+can still protect each other across the two mods.
 
 The reader uses `RarityMods.On(Character)`, including PoV's live rarity switch
 and ordinary/boss-specific disabled-effect lists. A stored but inactive PoV
 effect does not exclude a CM candidate. Named enum flags and the reader signature
 are resolved once at startup, independently of the HUD integration and release
-number. An unsupported contract or a reader exception disables only this filter
-and retains normal CM rolls. No config keys, save fields or RPCs are added.
+number. If PoV lacks one of the newer flags, such as `Spectral` in 7.4.0, CM skips
+that rule and keeps the other supported mappings. An unsupported contract or a
+reader exception disables only this filter and retains normal CM rolls. No
+config keys, save fields or RPCs are added.
 
 CM's existing configuration, owner, applicability and maximum-count checks stay
 in force. Pending CM-managed PoV boss grants complete before candidate selection.
@@ -285,27 +314,24 @@ periodic reconciliation, effect rollback or migration is introduced.
 ## Automatic combined modifier HUD
 
 CM controls the icon/star layout when this optional contract is available.
-PoV effects precede CM effects in one right-aligned list, with four icons per row.
-Four/eight/twelve effects occupy one/two/three rows; partial last rows also align
-right. No blank category slots or six-icon cutoff remain. Stars are separate,
-on the left of the first row, using CM's one/two stars or star-plus-number style.
+PoV effects precede CM effects. On ordinary creatures, `FixedCategorySlots` and
+`RightPacked` use right-aligned rows of four modifiers. One or two stars appear
+at full size. Three through nine fill rows of three small stars on the left.
+At ten or more stars the badge shows a star and the total. Boss bars use
+independent left and right columns with up to ten stars or modifiers per row.
 
-PoV's `Modifier display` does not control these icons or stars; no setting is
-rewritten. PoV names and the actual effect activation rules remain unchanged.
-CM's `Modifier HUD Icon Layout` is retained for standalone/fallback HUDs. The
-combined display works with Full, ExceptLevel and Off; Off still does not roll
-or display CM modifiers. Mount/player HUDs retain their existing behavior.
-Another recognized level provider prevents this automatic takeover.
+PoV's `Modifier display` does not control this shared view. The combined HUD
+works with Full, ExceptLevel and Off. Off still disables CM modifier rolls
+and effects. Mount/player HUDs keep their existing behavior. Another recognized
+level provider prevents this automatic takeover.
 
-PoV still creates, updates and destroys its own ailment/status display. After
-PoV applies the current status values, CM positions its visible icons in separate
-right-aligned rows of four below the actual modifier/star block. They use the
-same 17-unit icon size, independently of PoV's icon-scale setting; accumulation
-rings, colours and counters remain intact. PoV status visibility remains effective.
-CM resistance text follows visible statuses, including Impale/Corrosion numbers;
-absent statuses reserve no empty row. PoV's fallback status display when its
-assets cannot load is unchanged. Stars stay at the left edge of the health bar;
-there is no separate left-hand status column.
+PoV owns the status display and its visibility, rings, colours and counters.
+On ordinary creatures, status icons line up with the modifiers in four
+right-aligned, 17-unit columns with no horizontal gap. They start below
+both the stars and the modifiers. Boss and Enforcer boss bars
+use 28-unit status icons below the right modifier rows. Resistance text
+clears both the stars and visible status counters.
+Names, native fallback and modifier activation keep their existing rules.
 
 The adapter reads active PoV effects at most every 0.25 seconds per displayed HUD.
 It resolves reflection once at startup and reuses icon lists/objects. Destroyed

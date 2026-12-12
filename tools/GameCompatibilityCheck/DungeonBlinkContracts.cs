@@ -24,7 +24,7 @@ internal static class DungeonBlinkContracts
     private static Vector2 RandomOffset;
     private static float Radius, Height, FloorY;
     private static int Axis, Mask, MaskLookups, ColliderLookups, Casts, Checks, Rays, Assertions;
-    private static bool MissingCollider, Enabled, Trigger, Flying, HasFloor;
+    private static bool MissingCollider, Enabled, Trigger, Flying, HasFloor, Occluded;
     private static Vector3 LastStart0, LastStart1, LastEnd0, LastEnd1;
     private static float LastRadius;
 
@@ -32,10 +32,11 @@ internal static class DungeonBlinkContracts
     {
         Modifiers = plugin.GetType("CreatureManager.CreatureModifierManager", true)!;
         CheckOutdoorAndRealm();
+        CheckCustomDestinations();
         CheckObstaclesAndFloors();
         CheckCapsuleGeometry();
         CheckIntegration(plugin);
-        System.Console.WriteLine($"Dungeon Blink contracts: {Assertions} checks passed. Outdoor/realm fast paths, wall clipping, starting/final overlap, floor bounds/slope/corrected path, flying, scaled/rotated capsules and effect ordering. Native queries substituted; real dungeon physics and multiplayer remain unverified.");
+        System.Console.WriteLine($"Dungeon Blink contracts: {Assertions} checks passed. Custom melee spacing, outdoor/realm fast paths, wall clipping, starting/final overlap, floor bounds/slope/corrected path, flying, scaled/rotated capsules and effect ordering. Native queries substituted; real dungeon physics and multiplayer remain unverified.");
     }
 
     private static void CheckOutdoorAndRealm()
@@ -54,6 +55,37 @@ internal static class DungeonBlinkContracts
         Require(MaskLookups == 1, "only fixed layer mask is cached");
         Overlaps.Enqueue(true);
         Require(!Destination(out _), "scene obstacles are checked again, never cached");
+    }
+
+    private static void CheckCustomDestinations()
+    {
+        bool Custom(out Vector3 point)
+        {
+            object?[] args = { Creature, Target, null };
+            bool result = (bool)Call("TryGetCustomBlinkDestination", args)!;
+            point = (Vector3)args[2]!;
+            return result;
+        }
+        foreach (float elevation in new[] { 20f, 5000f })
+        {
+            Reset(); FloorY = Origin.y = TargetPosition.y = elevation;
+            Require(Custom(out Vector3 point) && Math.Abs((point - TargetPosition).magnitude - 1.4f) < 0.001f &&
+                Rays == 1 && Casts == 1, "custom melee landing respects spacing and validates the floor in either realm");
+            HasFloor = false;
+            Require(!Custom(out _), "custom melee cannot land over a void");
+        }
+        Reset(); Radius = .8f;
+        Require(Custom(out Vector3 wide) && (wide - TargetPosition).magnitude >= 1.68f, "allow extra room for a wider body");
+        Reset(); Radius = 1.1f;
+        Require(!Custom(out _) && Casts == 0, "no melee placement if the bodies cannot fit");
+        Reset(); Trigger = true;
+        Require(!Custom(out _) && Casts == 0, "invalid collider");
+        Reset(); TargetPosition.y = 20f;
+        Require(!Custom(out _) && ColliderLookups == 0, "custom melee cannot cross realms");
+        Reset(); Occluded = true;
+        Require(!Custom(out _) && Casts == 4, "a wall between landing and target blocks a strike, with bounded retries");
+        Reset(); CastResults.Enqueue(4.5f);
+        Require(Custom(out _) && Casts == 2, "retry if the first landing would be clipped too far from the target");
     }
 
     private static void CheckObstaclesAndFloors()
@@ -126,14 +158,23 @@ internal static class DungeonBlinkContracts
     {
         using var module = ModuleDefinition.ReadModule(plugin.Location);
         var modifier = module.GetType(Modifiers.FullName);
-        var instructions = modifier.Methods.Single(m => m.Name == "TryBlinkOnAttackStart").Body.Instructions.ToList();
+        var instructions = modifier.Methods.Single(m => m.Name == "TryBlink").Body.Instructions.ToList();
         int CallAt(string name) => instructions.FindIndex(i => i.Operand is MethodReference m && m.Name == name);
         int destination = CallAt("TryGetBlinkDestination");
         int cooldown = instructions.FindIndex(i => i.Operand is string s && s == "CreatureManager_BlinkNextTime" &&
             instructions.IndexOf(i) > destination);
         Require(CallAt("IsOwner") >= 0 && CallAt("IsOwner") < destination && cooldown > destination &&
-                CallAt("PlayBlinkStartEffect") > cooldown && CallAt("TeleportCharacter") > cooldown,
-            "owner guard and destination validation precede cooldown, effect and movement");
+                CallAt("TryGetCustomBlinkDestination") > CallAt("IsOwner") &&
+                CallAt("TryGetCustomBlinkDestination") < cooldown &&
+                CallAt("TeleportCharacter") > cooldown && CallAt("OnTeleported") > CallAt("TeleportCharacter"),
+            "owner guard and destination validation precede cooldown and movement, cosmetics follow movement");
+        Vector3 from = new(0f, 8f, 0f), to = new(18f, 23f, 0f);
+        bool Valid(Vector3 observed, Vector3 end, float range = 16f) =>
+            (bool)Call("ValidBlinkPositions", observed, from, end, range)!;
+        Require(Valid(from, to) && Valid(to, to), "allow the target offset and either side of a position update");
+        Require(!Valid(from, to + Vector3.right) && !Valid(from, to, float.PositiveInfinity) &&
+                !Valid(from, new Vector3(float.NaN, 0, 0)) && !Valid(from, Vector3.up * 5000f) &&
+                !Valid(from + Vector3.forward * 12f, to), "reject range, invalid numbers, interior crossing and unrelated positions");
         Require(typeof(Character).GetMethod("GetCollider")!.IsPublic && typeof(Character).GetMethod("IsFlying")!.IsPublic,
             "new game calls use original public APIs");
     }
@@ -144,7 +185,7 @@ internal static class DungeonBlinkContracts
         Scale = Vector3.one; Center = Vector3.up; FloorNormal = Vector3.up; RandomOffset = Vector2.zero;
         Radius = 0.5f; Height = 2f; FloorY = 5000f; Axis = 1;
         Mask = MaskLookups = ColliderLookups = Casts = Checks = Rays = 0;
-        MissingCollider = Trigger = Flying = false; Enabled = HasFloor = true;
+        MissingCollider = Trigger = Flying = Occluded = false; Enabled = HasFloor = true;
         CastResults.Clear(); Overlaps.Clear();
     }
 
@@ -179,12 +220,12 @@ internal static class DungeonBlinkContracts
                 "UnityEngine.Object" => method.Name switch { "op_Equality" => nameof(Equal), _ => null },
                 "UnityEngine.Component" => method.Name == "get_transform" ? nameof(TransformOf) : null,
                 "UnityEngine.Transform" => method.Name switch { "get_position" => nameof(PositionOf), "get_rotation" => nameof(RotationOf), "get_lossyScale" => nameof(ScaleOf), _ => null },
-                "UnityEngine.Random" => method.Name == "get_insideUnitCircle" ? nameof(Sample) : null,
+                "UnityEngine.Random" => method.Name switch { "get_insideUnitCircle" => nameof(Sample), "Range" => nameof(SampleRange), _ => null },
                 "UnityEngine.LayerMask" => method.Name == "GetMask" ? nameof(Layers) : null,
-                "UnityEngine.Collider" => method.Name switch { "get_enabled" => nameof(IsEnabled), "get_isTrigger" => nameof(IsTrigger), _ => null },
+                "UnityEngine.Collider" => method.Name switch { "get_enabled" => nameof(IsEnabled), "get_isTrigger" => nameof(IsTrigger), "get_bounds" => nameof(BoundsOf), _ => null },
                 "UnityEngine.CapsuleCollider" => method.Name switch { "get_radius" => nameof(GetRadius), "get_height" => nameof(GetHeight), "get_direction" => nameof(GetAxis), "get_center" => nameof(GetCenter), _ => null },
                 "UnityEngine.Quaternion" => method.Name == "LookRotation" ? nameof(Look) : null,
-                "UnityEngine.Physics" => method.Name switch { "CapsuleCast" => nameof(Cast), "CheckCapsule" => nameof(Overlap), "Raycast" => nameof(Floor), _ => null },
+                "UnityEngine.Physics" => method.Name switch { "CapsuleCast" => nameof(Cast), "CheckCapsule" => nameof(Overlap), "Raycast" => nameof(Floor), "Linecast" => nameof(Obstructed), _ => null },
                 "Character" => method.Name switch { "GetCollider" => nameof(GetCapsule), "IsFlying" => nameof(IsFlying), _ => null },
                 _ => null
             };
@@ -206,6 +247,14 @@ internal static class DungeonBlinkContracts
     private static Quaternion RotationOf(Transform _) => Quaternion.identity;
     private static Vector3 ScaleOf(Transform _) => Scale;
     private static Vector2 Sample() => RandomOffset;
+    private static float SampleRange(float min, float max) => (min + max) * .5f;
+    private static Bounds BoundsOf(Collider _) => new(Vector3.zero, new Vector3(2f * Radius, Height, 2f * Radius));
+    private static bool Obstructed(Vector3 start, Vector3 end, int mask, QueryTriggerInteraction triggers)
+    {
+        Require(mask == 42 && triggers == QueryTriggerInteraction.Ignore && (end - start).magnitude <= 2.01f,
+            "final visibility query stays local and ignores trigger volumes");
+        return Occluded;
+    }
     private static CapsuleCollider? GetCapsule(Character _) { ColliderLookups++; return MissingCollider ? null : Capsule; }
     private static bool IsFlying(Character _) => Flying;
     private static bool IsEnabled(Collider _) => Enabled;

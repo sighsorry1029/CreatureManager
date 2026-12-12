@@ -394,6 +394,128 @@ try
             "\n",
             CreatureModifierCatalog.Keys.Select(modifier => $"    {modifier}: 10")) +
         "\n";
+    const string combat = "Global:\n  modifiers:\n    ";
+    const string corrosive = combat + "corrosive: ";
+    Require(ReadModifierRules(corrosive + "5, 0.5, 0.01, 0.5, 5", "corrosive", out var corrosionRules),
+        "Corrosive accepts both durability effects.");
+    Require(ReadModifierRules(corrosive + "10, 0", "partial corrosive", out var corrosionOverride),
+        "A partial Corrosive override can disable the wear bonus.");
+    RoundTrip(corrosionRules[0], rule =>
+    {
+        var effect = rule.Modifiers!["corrosive"];
+        Require(effect is { Chance: 5f, Power: 0.5f, SecondaryPower: 0.01f, Cooldown: null, ProcChance: 0.5f, Duration: 5f },
+            "Corrosive tuple order survives sync.");
+        effect.OverlayFrom(corrosionOverride[0].Modifiers!["corrosive"]);
+        Require(effect is { Chance: 10f, Power: 0f, SecondaryPower: 0.01f, Cooldown: null, ProcChance: 0.5f, Duration: 5f },
+            "Corrosive inherits only omitted trailing values.");
+    });
+    Require(ReadModifierRules(corrosive + "5, 0.5, 0, 1, 2.5", "wear only", out var wearOnly) &&
+            wearOnly[0].Modifiers!["corrosive"] is { SecondaryPower: 0f, ProcChance: 1f, Duration: 2.5f },
+        "Zero periodic corrosion and fractional duration are allowed.");
+    foreach (string invalid in new[] { "5, 0.5, 0.01, -1", "5, 0.5, 0.01, 10, 5", "5, 0, -1", "5, 0, 1.1", "5, 0, NaN", "5, 0, 0.01, 1, 0" })
+        Require(!ReadModifierRules(corrosive + invalid, "invalid corrosive", out _), "Invalid Corrosive tuple: " + invalid);
+    const string reflection = combat + "reflection: 5, 0.1, 0.5";
+    foreach (int? cap in new int?[] { null, 0, 25, int.MaxValue })
+    {
+        string tuple = cap.HasValue ? reflection + ", " + cap.Value : reflection;
+        Require(ReadModifierRules(tuple, "reflection", out var rules), "Valid Reflection tuple: " + tuple);
+        RoundTrip(rules[0], rule =>
+            Require(rule.Modifiers!["reflection"] is { Chance: 5f, Power: 0.1f, ProcChance: 0.5f } value &&
+                    value.ReflectionDamageCap == cap, "Reflection fields must survive server sync"));
+    }
+    foreach (string invalid in new[] { "-1", "1.5", "NaN", "2147483648", "25, 1", "" })
+        Require(!ReadModifierRules(reflection + ", " + invalid, "invalid reflection", out _),
+            "Invalid Reflection cap: " + invalid);
+    Require(ReadModifierRules(combat + "blinding: 5, 4, 0.125, 3\n    overwhelming: 5, 0.3\n    defiant: 5, 0.5", "combat", out var combatRules),
+        "New combat modifiers must load together.");
+    RoundTrip(combatRules[0], rule =>
+    {
+        Require(rule.Modifiers!["overwhelming"].Power == 0.3f && rule.Modifiers["defiant"].Power == 0.5f &&
+                rule.Modifiers["blinding"] is { Chance: 5f, Power: 4f, Cooldown: null, ProcChance: 0.125f, Duration: 3f },
+            "Scaling, visibility in meters, proc chance and duration must survive sync.");
+    });
+    foreach (string invalid in new[] { "overwhelming: 5, -1", "overwhelming: 5, 1.01", "defiant: 5, 0.91",
+        "blinding: 5, 0", "blinding: 5, 65", "blinding: 5, 8, -1", "blinding: 5, 8, 1.01", "blinding: 5, 8, 0.5, 0" })
+        Require(!ReadModifierRules(combat + invalid, "invalid combat modifier", out _), "Invalid modifier: " + invalid);
+    const string soulRule = "Global:\n  modifiers:\n    soulbound: ";
+    Require(ReadModifierRules(soulRule + "5, 24.5, 3, 10", "soulbound", out var souls),
+        "Soulbound must accept a fractional radius and whole link count.");
+    RoundTrip(souls[0], rule =>
+        Require(rule.Modifiers?["soulbound"] is { Chance: 5f, Power: 24.5f, MaxActivations: 3, Cooldown: 10f },
+            "Soulbound radius, link cap and cooldown must survive server sync."));
+    Require(ReadModifierRules(soulRule + "0, 64", "soulbound", out var partialSoul) &&
+        partialSoul[0].Modifiers?["soulbound"] is { Chance: 0f, Power: 64f, MaxActivations: null, Cooldown: null },
+        "Soulbound must preserve explicit zero weight and omitted settings for inheritance.");
+    foreach (string tuple in new[] { "5, 0", "5, 65", "5, NaN", "5, 24, 2.5", "5, 24, 0", "5, 24, 9",
+        "5, 24, 3, 0", "5, 24, 3, 3601", "5, 24, , 10", "5, 24, 3, 10, 1" })
+        Require(!ReadModifierRules(soulRule + tuple, "soulbound", out _), "Invalid Soulbound tuple: " + tuple);
+    const string voidcallerRule = "Global:\n  modifiers:\n    voidcaller: ";
+    Require(ReadModifierRules(voidcallerRule + "7, 22, 0.5, 4.25, 9", "voidcaller", out var gates),
+        "Voidcaller must parse its full tuple.");
+    RoundTrip(gates[0], rule =>
+    {
+        var gate = rule.Modifiers!["voidcaller"];
+        Require(gate is { Chance: 7f, Power: 22f, Duration: 0.5f, Radius: 4.25f, MaxRange: 9f },
+            "Voidcaller cooldown, cast time, radius and drop height must survive server sync.");
+        Require(ReadModifierRules(voidcallerRule + "9, 45", "voidcaller", out var shortGate),
+            "Voidcaller accepts a cooldown override.");
+        gate.OverlayFrom(shortGate[0].Modifiers!["voidcaller"]);
+        Require(gate is { Chance: 9f, Power: 45f, Duration: 0.5f, Radius: 4.25f, MaxRange: 9f },
+            "A cooldown override must inherit the cast time, radius and height.");
+    });
+    Require(ReadModifierRules(voidcallerRule + "5, 25, 1.5, 8", "voidcaller", out var radiusOnly) &&
+        radiusOnly[0].Modifiers!["voidcaller"] is { Radius: 8f, MaxRange: null },
+        "The fourth value is always radius, even without an outdoor height.");
+    Require(ReadModifierRules(voidcallerRule + "5, 25, 30, 1, 32", "voidcaller", out _),
+        "Maximum cast time, minimum gate radius and maximum outdoor height are inclusive.");
+    foreach (string tuple in new[] { "5, 0", "5, 30, 0", "5, 30, 0.499", "5, 30, 30.01", "5, 30, NaN",
+                 "5, 30, 3, 0.99", "5, 30, 3, 8.01", "5, 30, 3, NaN",
+                 "5, 30, , 8", "5, 30, 3, 3, 0", "5, 30, 3, 3, 33", "5, 30, 3, 3, 8, 1" })
+        Require(!ReadModifierRules(voidcallerRule + tuple, "voidcaller", out _), "Invalid Voidcaller tuple: " + tuple);
+    const string necromancerRule = "Global:\n  modifiers:\n    necromancer: ";
+    Require(ReadModifierRules(necromancerRule + "7, 4.5, 2", "necromancer", out var necromancerRules) &&
+            necromancerRules[0].Modifiers?["necromancer"] is { Chance: 7f, Power: 4.5f, MaxActivations: 2 } &&
+            ReadModifierRules(necromancerRule + "7, 4.5", "necromancer", out var inheritedNecromancerRules) &&
+            inheritedNecromancerRules[0].Modifiers?["necromancer"] is { Power: 4.5f, MaxActivations: null },
+        "Necromancer must preserve positive channel seconds, integer lifetime cap and omitted fields.");
+    foreach (string tuple in new[] { "5, 0", "5, -1", "5, NaN", "5, 3, 0", "5, 3, 2.5", "5, 3, 5, 1" })
+        Require(!ReadModifierRules(necromancerRule + tuple, "necromancer", out _), "Invalid Necromancer tuple: " + tuple);
+    const string disorientingRule = "Global:\n  modifiers:\n    disorienting: ";
+    foreach (float probability in new[] { 0f, 0.5f, 1f })
+        Require(ReadModifierRules(disorientingRule + "5, " + probability.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    "disorienting", out var disorientingRules) && disorientingRules[0].Modifiers?["disorienting"].ProcChance == probability,
+            "Disorienting proc chance must survive parsing, including explicit zero.");
+    Require(ReadModifierRules(disorientingRule + "5, 0.5, 1.75", "disorienting", out var timedDisorienting),
+        "Disorienting accepts fractional seconds.");
+    RoundTrip(timedDisorienting[0], rule =>
+    {
+        var effect = rule.Modifiers!["disorienting"];
+        Require(effect.Chance == 5f && effect.ProcChance == 0.5f && effect.Power == null && effect.Duration == 1.75f,
+            "Disorienting proc chance and duration survive server sync.");
+        effect.OverlayFrom(new ModifierDefinition { Chance = 10f });
+        Require(effect.Chance == 10f && effect.ProcChance == 0.5f && effect.Power == null && effect.Duration == 1.75f,
+            "A chance-only override keeps the inherited proc chance and duration.");
+    });
+    foreach (string tuple in new[] { "5, -1", "5, 10, 5", "5, 0.5, NaN", "5, , 1", "5, 0.5, 1, 2" })
+        Require(!ReadModifierRules(disorientingRule + tuple, "disorienting", out _), "Invalid Disorienting tuple: " + tuple);
+    const string homingRule = "Global:\n  modifiers:\n    homing: ";
+    Require(ReadModifierRules(homingRule + "5, 0.5", "homing", out var homingRules), "Homing defaults");
+    RoundTrip(homingRules[0], rule =>
+    {
+        var shot = rule.Modifiers!["homing"].Clone();
+        Require(shot is { Chance: 5f, Power: .5f }, "Homing strong chance survives sync and cloning");
+        Require(ReadModifierRules(homingRule + "10, 0", "homing", out var weak), "Always weak");
+        RoundTrip(weak[0], synced => shot.OverlayFrom(synced.Modifiers!["homing"]));
+        Require(shot is { Chance: 10f, Power: 0f }, "Explicit zero overrides the inherited strong chance");
+        Require(ReadModifierRules(homingRule + "20", "homing", out var partial), "Roll weight only");
+        shot.OverlayFrom(partial[0].Modifiers!["homing"]);
+        Require(shot is { Chance: 20f, Power: 0f }, "Omitted strong chance inherits zero");
+        Require(ReadModifierRules(homingRule + "5, 1", "homing", out var strong), "Strong first volley");
+        shot.OverlayFrom(strong[0].Modifiers!["homing"]);
+        Require(shot.Power == 1f, "Strong first volley override");
+    });
+    foreach (string tuple in new[] { "5, -0.1", "5, 1.1", "5, NaN", "5, 0.5, 0", "5, 75, 1, 0.05" })
+        Require(!ReadModifierRules(homingRule + tuple, "homing", out _), "Invalid Homing tuple: " + tuple);
     Require(
         ReadModifierRules(
             chanceOnlyModifierYaml,
@@ -401,7 +523,7 @@ try
             out List<LevelDefinition> chanceOnlyModifierLevels),
         "At least one modifier rejected a tuple containing only its required chance.");
     Require(
-        chanceOnlyModifierLevels[0].Modifiers is { Count: 32 } chanceOnlyModifiers &&
+        chanceOnlyModifierLevels[0].Modifiers is { Count: 40 } chanceOnlyModifiers &&
         chanceOnlyModifiers.Values.All(value =>
             value.Chance == 10f &&
             value.Power == null &&
@@ -539,8 +661,8 @@ try
             out _),
         "A modifier tuple accepted values beyond its schema.");
     Require(
-        CreatureModifierCatalog.Keys.Count == 32 &&
-        CreatureModifierCatalog.Keys.Distinct(StringComparer.OrdinalIgnoreCase).Count() == 32,
+        CreatureModifierCatalog.Keys.Count == 40 &&
+        CreatureModifierCatalog.Keys.Distinct(StringComparer.OrdinalIgnoreCase).Count() == 40,
         "The pure modifier catalog is incomplete or contains duplicate keys.");
     IReadOnlyList<ModifierIconSpec> modifierIcons = ModifierIconSource.All;
     Require(

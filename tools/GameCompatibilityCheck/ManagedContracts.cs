@@ -37,7 +37,11 @@ internal static class ManagedContracts
         CheckSnapshot(modifiers);
         CheckLevelPersistence(plugin);
         CheckAiBooleanAliases(plugin);
-        CheckReflectionDamageCap(plugin, modifiers);
+        CheckReflectionDamageCap(modifiers);
+        CheckElementalConversion(modifiers);
+        CheckDamageChannels(modifiers);
+        CheckSoulbound(plugin);
+        CheckWoundScaling(modifiers);
 
         // This calls the production direct private-field access in assembly_guiutils, using only managed data.
         Type localizationManager = plugin.GetType("CreatureManager.CreatureServerLocalization", true)!;
@@ -89,77 +93,166 @@ internal static class ManagedContracts
         System.Console.WriteLine("Managed contracts passed: accessory access/delegates, snapshot v2, localization ownership, console authority, zone conversion, reflection paths.");
     }
 
-    private static void CheckReflectionDamageCap(Assembly plugin, Type modifiers)
+    private delegate void ChangePhysical(ref HitData.DamageTypes damage, float value);
+
+    // Keep the real ZDO data store without notifying a live network manager.
+    private static void RememberInt(ZDO zdo, string key, int value) => ZDOExtraData.Set(zdo.m_uid, key.GetStableHashCode(), value);
+    private static void RememberFloat(ZDO zdo, string key, float value) => ZDOExtraData.Set(zdo.m_uid, key.GetStableHashCode(), value);
+    private static float WorldZeroTotal(HitData hit) => hit.m_damage.GetTotalDamage();
+
+    private static void CheckDamageChannels(Type modifiers)
     {
-        Type entry = plugin.GetType("CreatureManager.CreatureManagerPlugin", true)!;
-        FieldInfo setting = entry.GetField("ReflectionDamageCap", Static)!;
-        object? saved = setting.GetValue(null);
+        ChangePhysical Scale(string method) => (ChangePhysical)Delegate.CreateDelegate(typeof(ChangePhysical), modifiers.GetMethod(method, Static)!);
+        var attack = Scale("ScaleCombatPhysical");
+        var armor = Scale("ApplyArmored");
+        object[] fire = { new HitData.DamageTypes { m_blunt = 100 }, .2f, 0f, 0f };
+        modifiers.GetMethod("ConvertElementalDamage", Static)!.Invoke(null, fire);
+        var converted = (HitData.DamageTypes)fire[0];
+        attack(ref converted, 1.15f);
+        Require(converted.m_blunt == 57.5f && converted.m_fire == 70f, "Enraged leaves converted fire unchanged");
+        var mixed = new HitData.DamageTypes { m_blunt = 100, m_slash = 100, m_pierce = 100,
+            m_chop = 100, m_pickaxe = 100, m_damage = 7, m_nonPlayer = 11, m_fire = 17, m_frost = 13,
+            m_lightning = 19, m_poison = 23, m_spirit = 29 };
+        attack(ref mixed, 1.15f);
+        Require(mixed.m_blunt == 115 && mixed.m_slash == 115 && mixed.m_pierce == 115 &&
+                mixed.m_chop == 100 && mixed.m_pickaxe == 100, "Enraged only increases combat physical damage");
+        armor(ref mixed, .3f);
+        Require(mixed.m_blunt == 80.5f && mixed.m_slash == 80.5f && mixed.m_pierce == 80.5f &&
+                mixed.m_chop == 70 && mixed.m_pickaxe == 70 && mixed.m_damage == 7 && mixed.m_nonPlayer == 11 &&
+                mixed.m_fire == 17 && mixed.m_frost == 13 && mixed.m_lightning == 19 && mixed.m_poison == 23 &&
+                mixed.m_spirit == 29, "Armored covers tools, both preserve elemental and special channels");
+
+        var pipeline = PatchProcessor.GetOriginalInstructions(modifiers.GetMethod("ApplyDamageModifiers", Static)!);
+        int Step(string name) => pipeline.FindIndex(i => i.operand is MethodInfo m && m.Name == name);
+        Require(Step("ApplyOutgoingModifierEffects") >= 0 && Step("ApplyOutgoingModifierEffects") < Step("ScaleCombatPhysical") &&
+                Step("ScaleCombatPhysical") < Step("ApplyArmored") && Step("ApplyArmored") < Step("ApplyAdaptive"),
+            "physical bonuses and elemental memory see converted hits");
+        using var copy = new MonoMod.Utils.DynamicMethodDefinition(modifiers.GetMethod("ApplyAdaptive", Static)!);
+        typeof(MonoMod.Utils.DynamicMethodDefinition).GetProperty("OriginalMethod")!.SetValue(copy, null);
+        foreach (var instruction in copy.Definition.Body.Instructions)
+        {
+            if (instruction.Operand is not Mono.Cecil.MethodReference m) continue;
+            // HitData's world-level bonus normally resolves the attacker through Unity.
+            string? stub = m.DeclaringType.Name == "HitData" && m.Name == "GetTotalDamage" ? nameof(WorldZeroTotal)
+                : m.DeclaringType.Name == "ZDO" && m.Name == "Set" ?
+                    (m.Parameters[1].ParameterType.Name == "Int32" ? nameof(RememberInt) : nameof(RememberFloat)) : null;
+            if (stub == null) continue;
+            instruction.OpCode = Mono.Cecil.Cil.OpCodes.Call;
+            instruction.Operand = copy.Module.ImportReference(typeof(ManagedContracts).GetMethod(stub, Static)!);
+        }
+        var apply = copy.Generate();
+        ZDO data = (ZDO)FormatterServices.GetUninitializedObject(typeof(ZDO));
+        data.m_uid = new ZDOID(8224, 347);
+        HitData.DamageTypes Hit(float at, HitData.DamageTypes damage)
+        {
+            var hit = new HitData { m_damage = damage };
+            apply.Invoke(null, new object[] { hit, data, .5f, at });
+            return hit.m_damage;
+        }
+        RememberInt(data, "CreatureManager_AdaptiveType", 8); // Previous slash memory.
+        RememberFloat(data, "CreatureManager_AdaptiveUntil", 105);
+        var first = new HitData.DamageTypes { m_slash = 80, m_fire = 20, m_frost = 5 };
+        Require(Hit(100, first).Equals(first), "first mixed hit replaces obsolete physical memory without reduction");
+        var next = Hit(101, mixed);
+        Require(next.m_fire == 8.5f && next.m_spirit == 29 && next.m_slash == 80.5f, "remembered fire matches a smaller channel");
+        Require(Hit(104.9f, first).m_fire == 10 && Hit(105, mixed).Equals(mixed) && Hit(106, mixed).m_spirit == 14.5f,
+            "memory does not refresh and expires at five seconds");
+        Hit(110, new HitData.DamageTypes { m_pierce = 50 });
+        var poison = new HitData.DamageTypes { m_poison = 40 };
+        Require(Hit(111, poison).m_poison == 40 && Hit(112, poison).m_poison == 20, "physical hits leave the slot free for poison");
+        System.Console.WriteLine("Enraged, Armored and Adaptive channel, conversion order and five-second memory checks passed.");
+    }
+
+    private static void CheckElementalConversion(Type modifiers)
+    {
+        MethodInfo convert = modifiers.GetMethod("ConvertElementalDamage", Static)!;
+        HitData Hit(HitData.DamageTypes damage, float fire = 0f, float frost = 0f, float lightning = 0f)
+        {
+            object[] args = { damage, fire, frost, lightning };
+            convert.Invoke(null, args);
+            return new HitData { m_damage = (HitData.DamageTypes)args[0] };
+        }
+
+        var mixed = new HitData.DamageTypes { m_poison = 50f, m_pierce = 50f };
+        var resistant = new HitData.DamageModifiers { m_fire = HitData.DamageModifier.Resistant };
+        HitData burning = Hit(mixed, fire: 0.2f);
+        Require(burning.m_damage.m_poison == 37.5f && burning.m_damage.m_pierce == 25f && burning.m_damage.m_fire == 52.5f,
+            "Poison converts at 25% and contributes half to the Fire bonus");
+        burning.ApplyResistance(resistant, out _);
+        Require(burning.m_damage.GetTotalDamage() == 88.75f, "Vanilla halves the entire new fire channel");
+        Require(Hit(mixed, frost: 0.1f).m_damage.m_frost == 45f &&
+                Hit(mixed, lightning: 0.1f).m_damage.m_lightning == 45f, "Frost and Lightning use their own bonuses");
+
+        var immune = new HitData.DamageModifiers { m_poison = HitData.DamageModifier.Immune, m_frost = HitData.DamageModifier.Ignore };
+        HitData fireHit = Hit(new HitData.DamageTypes { m_poison = 100f, m_pierce = 100f, m_fire = 100f }, fire: 0.2f);
+        fireHit.ApplyResistance(immune, out _);
+        Require(fireHit.m_damage.m_poison == 0f && fireHit.m_damage.m_fire == 225f && fireHit.m_damage.m_pierce == 50f,
+            "Poison immunity removes residual poison but not its conversion or bonus");
+        HitData frozen = Hit(mixed, frost: 0.1f);
+        frozen.ApplyResistance(immune, out _);
+        Require(frozen.m_damage.GetTotalDamage() == 25f, "An ignored destination still consumes its share of the original attack");
+
+        HitData spirit = Hit(new HitData.DamageTypes { m_spirit = 200f }, fire: 0.2f, lightning: 0.1f);
+        Require(spirit.m_damage.m_spirit == 150f && spirit.m_damage.m_fire == 45f && spirit.m_damage.m_lightning == 35f,
+            "Two elements share the converted quarter of spirit once and each uses half the source for its bonus");
+        spirit.ApplyResistance(new HitData.DamageModifiers { m_spirit = HitData.DamageModifier.Ignore }, out _);
+        Require(spirit.m_damage.GetTotalDamage() == 80f, "Ignored spirit still contributes to both elements");
+
+        var specials = new HitData.DamageTypes { m_damage = 40f, m_chop = 20f, m_pickaxe = 30f, m_nonPlayer = 1000f };
+        HitData scripted = Hit(specials, fire: 0.2f);
+        Require(scripted.m_damage.Equals(specials), "Untyped, tool and non-player damage stay untouched and give no bonus");
+        var nativeFire = new HitData.DamageTypes { m_fire = 100f };
+        Require(Hit(nativeFire, fire: 0.2f).m_damage.m_fire == 120f, "A hit already entirely fire gains only its configured bonus");
+        HitData combined = Hit(nativeFire, fire: 0.2f, lightning: 0.1f);
+        Require(combined.m_damage.m_fire == 95f && combined.m_damage.m_lightning == 35f && combined.m_damage.m_frost == 0f,
+            "Forced Fire and Lightning split one conversion equally and use the original basis for both bonuses");
+        Require(Hit(mixed).m_damage.Equals(mixed), "Inactive elemental powers leave the hit unchanged");
+        System.Console.WriteLine("Elemental conversion passed: poison, spirit, mixed hits, immunity, resistance and shared conversion.");
+    }
+
+    private static void CheckReflectionDamageCap(Type modifiers)
+    {
+        int defaultCap = (int)modifiers.GetField("ReflectionDefaultDamageCap", Static)!.GetRawConstantValue()!;
         MethodInfo limit = modifiers.GetMethod("LimitReflectionDamage", Static)!;
-        float Limit(float amount) => (float)limit.Invoke(null, new object[] { amount })!;
-        string path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "CreatureManager-reflection-" + Guid.NewGuid() + ".cfg");
-        try
-        {
-            setting.SetValue(null, null);
-            Require(Limit(100f) == 25f && Limit(12.5f) == 12.5f && Limit(25f) == 25f,
-                "Reflection default caps only excess damage");
-            var range = (BepInEx.Configuration.AcceptableValueBase)Activator.CreateInstance(
-                entry.GetNestedType("AcceptableIntegerRangeWithoutSlider", BindingFlags.NonPublic)!,
-                Instance, null, new object[] { 0, int.MaxValue }, null)!;
-            var config = new BepInEx.Configuration.ConfigFile(path, false) { SaveOnConfigSet = false };
-            var cap = config.Bind("5 - Modifiers", "Reflection Damage Cap", 25,
-                new BepInEx.Configuration.ConfigDescription("fixture", range));
-            setting.SetValue(null, cap);
-            cap.Value = 0;
-            Require(Limit(100f) == 100f, "Reflection zero cap means unlimited");
-            cap.Value = 10;
-            Require(Limit(100f) == 10f, "Reflection reads changed cap without recreating creatures");
-            config.Save();
-            cap.Value = 25;
-            config.Reload();
-            Require(Limit(100f) == 10f, "Reflection cap save/reload");
-            cap.Value = int.MaxValue;
-            Require(Limit(10000f) == 10000f, "Reflection cap has no arbitrary low maximum");
-            cap.Value = 25;
+        float Limit(float amount, int cap) => (float)limit.Invoke(null, new object[] { amount, cap })!;
+        Require(defaultCap == 25 && Limit(100f, defaultCap) == 25f && Limit(12.5f, defaultCap) == 12.5f &&
+                Limit(25f, defaultCap) == 25f, "Default Reflection cap only limits excess damage");
+        Require(Limit(100f, 10) == 10f && Limit(100f, 0) == 100f && Limit(10000f, int.MaxValue) == 10000f,
+            "Custom and unlimited Reflection caps");
 
-            // Execute the production health-loss budget consumer independently of Unity/RPC transport.
-            Type stateType = modifiers.GetNestedType("ServerReflectionRequestState", BindingFlags.NonPublic)!;
-            object state = Activator.CreateInstance(stateType, nonPublic: true)!;
-            FieldInfo damage = stateType.GetField("UnclaimedDamage", Instance)!;
-            FieldInfo expires = stateType.GetField("UnclaimedDamageUntil", Instance)!;
-            MethodInfo consume = modifiers.GetMethod("TryConsumeServerReflectionDamage", Static)!;
-            bool Consume(float actualDamage) => (bool)consume.Invoke(null, new[] { state, (object)actualDamage, 10f })!;
-            damage.SetValue(state, 1000f);
-            expires.SetValue(state, 11f);
-            Require(Consume(100f / 0.1f), "Full original loss authorizes reflection");
-            Require(Limit(100f) == 25f && (float)damage.GetValue(state)! == 0f && !Consume(250f),
-                "Capped reflection consumes all original evidence; no residual replay budget");
-            damage.SetValue(state, 250f);
-            expires.SetValue(state, 11f);
-            Require(!Consume(100f / 0.1f) && (float)damage.GetValue(state)! == 250f,
-                "Insufficient original loss is not authorized just because final damage would fit the cap");
-            expires.SetValue(state, 9f);
-            Require(!Consume(250f), "Expired loss remains rejected");
+        // Execute the production health-loss budget consumer independently of Unity/RPC transport.
+        Type stateType = modifiers.GetNestedType("ServerReflectionRequestState", BindingFlags.NonPublic)!;
+        object state = Activator.CreateInstance(stateType, nonPublic: true)!;
+        FieldInfo damage = stateType.GetField("UnclaimedDamage", Instance)!;
+        FieldInfo expires = stateType.GetField("UnclaimedDamageUntil", Instance)!;
+        MethodInfo consume = modifiers.GetMethod("TryConsumeServerReflectionDamage", Static)!;
+        bool Consume(float actualDamage) => (bool)consume.Invoke(null, new[] { state, (object)actualDamage, 10f })!;
+        damage.SetValue(state, 1000f);
+        expires.SetValue(state, 11f);
+        Require(Consume(100f / 0.1f), "Full original loss authorizes reflection");
+        Require(Limit(100f, defaultCap) == 25f && (float)damage.GetValue(state)! == 0f && !Consume(250f),
+            "Capped reflection consumes all original evidence; no residual replay budget");
+        damage.SetValue(state, 250f);
+        expires.SetValue(state, 11f);
+        Require(!Consume(100f / 0.1f) && (float)damage.GetValue(state)! == 250f,
+            "Insufficient original loss is not authorized just because final damage would fit the cap");
+        expires.SetValue(state, 9f);
+        Require(!Consume(250f), "Expired loss remains rejected");
 
-            // Static call-site checks complement the budget fixtures; no coroutine/network is executed here.
-            Type iterator = modifiers.GetNestedTypes(BindingFlags.NonPublic)
-                .Single(t => t.Name.StartsWith("<AuthorizeReflectionAfterHealthSync>", StringComparison.Ordinal));
-            var instructions = PatchProcessor.GetOriginalInstructions(iterator.GetMethod("MoveNext", Instance)!).ToList();
-            int consumeIndex = instructions.FindIndex(i => Equals(i.operand, consume));
-            int procIndex = instructions.FindIndex(i => i.operand is MethodInfo m && m.DeclaringType == typeof(UnityEngine.Random) && m.Name == "Range");
-            int capIndex = instructions.FindIndex(i => Equals(i.operand, limit));
-            int rpcIndex = instructions.FindIndex(i => i.operand is MethodInfo m && m.DeclaringType == typeof(ZRoutedRpc) && m.Name == "InvokeRoutedRPC");
-            Require(consumeIndex >= 0 && consumeIndex < procIndex && procIndex < capIndex && capIndex < rpcIndex,
-                "Reflection cap follows full authorization/proc and precedes approved RPC");
-            foreach (string name in new[] { "CompleteDirectDamage", "SendExactReflectionDamage", "RPC_ReflectionDamageRequest", "ApplyAuthorizedReflectionDamage" })
-                Require(!PatchProcessor.GetOriginalInstructions(modifiers.GetMethod(name, Static)!).Any(i => Equals(i.operand, limit)),
-                    "No early cap or client re-cap in " + name);
-        }
-        finally
-        {
-            setting.SetValue(null, saved);
-            if (System.IO.File.Exists(path)) System.IO.File.Delete(path);
-        }
-        System.Console.WriteLine("Reflection cap contracts passed: default/below-cap/unlimited/live config/save/reload, full health-loss budget consumption, replay/insufficient/expired evidence rejection, and static server cap ordering. No Unity coroutine or multiplayer execution.");
+        // Static call-site checks complement the budget fixtures; no coroutine/network is executed here.
+        Type iterator = modifiers.GetNestedTypes(BindingFlags.NonPublic)
+            .Single(t => t.Name.StartsWith("<AuthorizeReflectionAfterHealthSync>", StringComparison.Ordinal));
+        var instructions = PatchProcessor.GetOriginalInstructions(iterator.GetMethod("MoveNext", Instance)!).ToList();
+        int consumeIndex = instructions.FindIndex(i => Equals(i.operand, consume));
+        int procIndex = instructions.FindIndex(i => i.operand is MethodInfo m && m.DeclaringType == typeof(UnityEngine.Random) && m.Name == "Range");
+        int capIndex = instructions.FindIndex(i => Equals(i.operand, limit));
+        int rpcIndex = instructions.FindIndex(i => i.operand is MethodInfo m && m.DeclaringType == typeof(ZRoutedRpc) && m.Name == "InvokeRoutedRPC");
+        Require(consumeIndex >= 0 && consumeIndex < procIndex && procIndex < capIndex && capIndex < rpcIndex,
+            "Reflection cap follows full authorization/proc and precedes approved RPC");
+        foreach (string name in new[] { "CompleteDirectDamage", "SendExactReflectionDamage", "RPC_ReflectionDamageRequest", "ApplyAuthorizedReflectionDamage" })
+            Require(!PatchProcessor.GetOriginalInstructions(modifiers.GetMethod(name, Static)!).Any(i => Equals(i.operand, limit)),
+                "No early cap or client re-cap in " + name);
+        System.Console.WriteLine("Reflection cap contracts passed: default, custom and unlimited caps, full health-loss accounting and server authorization order.");
     }
 
     private static void CheckAiBooleanAliases(Assembly plugin)
@@ -276,11 +369,89 @@ internal static class ManagedContracts
         throw new InvalidOperationException("Missing level selection boundary");
     }
 
+    private static void CheckWoundScaling(Type modifiers)
+    {
+        var scale = (Action<HitData, float, float>)Delegate.CreateDelegate(typeof(Action<HitData, float, float>),
+            modifiers.GetMethod("ScaleWoundedHit", Static)!);
+        var hit = new HitData();
+        hit.m_damage.m_slash = 100f;
+        hit.m_damage.m_frost = 20f;
+        foreach (float hp in new[] { 1f, 1.2f, float.NaN, float.PositiveInfinity }) scale(hit, hp, .3f);
+        Require(hit.m_damage.m_slash == 100f, "full or invalid health grants no bonus");
+        scale(hit, .5f, .3f);
+        Require(Math.Abs(hit.m_damage.m_slash - 115f) < .001f, "Overwhelming at half health");
+        scale(hit, .1f, -.5f);
+        Require(Math.Abs(hit.m_damage.m_slash - 63.25f) < .001f && Math.Abs(hit.m_damage.m_frost - 12.65f) < .001f,
+            "Defiant at 10% health applies multiplicatively to both damage types");
+    }
+
+    private static void CheckSoulbound(Assembly plugin)
+    {
+        Type soul = plugin.GetType("CreatureManager.CreatureSoulbound", true)!;
+        var combat = (Func<HitData, bool>)Delegate.CreateDelegate(typeof(Func<HitData, bool>), soul.GetMethod("IsCombatHit", Static)!);
+        var hit = new HitData(1E+10f);
+        Require(!combat(hit), "Administrative kill still bypasses Soulbound");
+        hit.m_attacker = new ZDOID(142L, 45u);
+        Require(combat(hit), "Untyped combat with an attacker is protected");
+        hit.m_hitType = HitData.HitType.Self;
+        Require(!combat(hit), "Self damage is not a combat hit");
+        hit.m_attacker = ZDOID.None;
+        hit.m_hitType = HitData.HitType.PlayerHit;
+        Require(combat(hit), "A player hit remains combat even if its attacker has unloaded");
+        hit.m_hitType = HitData.HitType.Drowning;
+        Require(!combat(hit), "Environmental damage bypasses Soulbound");
+
+        var plan = soul.GetMethod("PlanLinkSearch", Static)!
+            .CreateDelegate(typeof(Func<int, int, int, bool, long, long, (int, bool)>));
+        var schedule = (Func<int, int, int, bool, long, long, (int, bool)>)plan;
+        long readyAt = 0;
+        int Attempt(int now, int previous, int surviving, bool canSearch = true)
+        {
+            var (budget, startCooldown) = schedule(previous, surviving, 3, canSearch, now, readyAt);
+            if (startCooldown) readyAt = now + 10;
+            return budget;
+        }
+
+        Require(Attempt(0, 0, 0, false) == 0 && readyAt == 0, "passive holder preserves its first search");
+        Require(Attempt(1, 0, 0) == 3, "first alert can fill all slots immediately");
+        Require(Attempt(50, 3, 3) == 0 && readyAt == 11, "a full ward schedules no searches");
+        Require(Attempt(51, 3, 2, false) == 0 && readyAt == 61, "a hit detecting the first vacancy starts a fresh cooldown");
+        Require(Attempt(55, 2, 1) == 0 && readyAt == 61, "partial loss during recovery preserves its deadline");
+        Require(Attempt(60, 1, 1) == 0 && Attempt(61, 1, 1) == 1, "only one of two empty slots can refill when due");
+        Require(Attempt(71, 2, 2) == 1, "next interval can restore the remaining slot");
+        Require(Attempt(90, 3, 1) == 0 && readyAt == 100, "multiple simultaneous losses start one cooldown");
+        Require(Attempt(99, 1, 0, false) == 0 && readyAt == 109, "breaking the last thread restarts a full window");
+        Require(Attempt(100, 0, 0) == 0 && Attempt(109, 0, 0, false) == 0 && Attempt(110, 0, 0) == 1,
+            "remaining passive across the deadline and re-alerting grant a single link");
+
+        readyAt = 0;
+        Require(Attempt(1, 0, 0) == 3 && Attempt(10, 0, 0) == 0 && Attempt(11, 0, 0) == 1 &&
+                Attempt(20, 0, 0) == 0 && Attempt(21, 0, 0) == 1,
+            "empty searches spend the cooldown and never repeat the initial burst");
+        System.Console.WriteLine("Soulbound contracts passed: first alert, first vacancy, single-link recovery, last break, re-alert and empty searches.");
+    }
+
     private static void CheckSnapshot(Type modifiers)
     {
         var keys = (HashSet<int>)modifiers.GetField("ModifierStateKeyHashes", Static)!.GetValue(null)!;
         int applied = "CreatureManager_ModifiersApplied".GetStableHashCode();
-        int[] sample = keys.Where(k => k != applied).OrderBy(k => k).Take(7).ToArray();
+        int maskKey = "CreatureManager_ModifierMask64".GetStableHashCode();
+        Require(keys.Contains("CreatureManager_DisorientingDuration".GetStableHashCode()),
+            "Disorienting duration is included in inherited and restored snapshots");
+        var maskType = modifiers.GetNestedType("ModifierMask", BindingFlags.NonPublic)!;
+        Require(keys.Contains("CreatureManager_HomingStrongChance".GetStableHashCode()), "Missing Homing strong chance snapshot field");
+        foreach (string key in new[] { "VoidcallerCooldown", "VoidcallerWarning", "VoidcallerRadius", "VoidcallerHeight" })
+            Require(keys.Contains(("CreatureManager_" + key).GetStableHashCode()), "Missing Voidcaller snapshot field " + key);
+        foreach (string key in new[] { "SoulboundRadius", "SoulboundLimit", "SoulboundCooldown" })
+            Require(keys.Contains(("CreatureManager_" + key).GetStableHashCode()), "Missing Soulbound snapshot field " + key);
+        foreach (string key in new[] { "OverwhelmingBonus", "DefiantReduction", "BlindingRange", "BlindingDuration" })
+            Require(keys.Contains(("CreatureManager_" + key).GetStableHashCode()), "Missing combat snapshot field " + key);
+        foreach (string affliction in new[] { "Exposed", "Weakened", "Withered", "Crippling", "Disruptive",
+                     "AdrenalineDrain", "Corrosive", "Disorienting", "Blinding" })
+            Require(keys.Contains(("CreatureManager_" + affliction + "Chance").GetStableHashCode()),
+                "Missing snapshot proc chance for " + affliction);
+        long eightEffects = Convert.ToInt64(Enum.Parse(maskType, "Overwhelming,Fire,Defiant,Soulbound,Blinding,Disorienting,Voidcaller,Necromancer"));
+        int[] sample = keys.Where(k => k != applied && k != maskKey).OrderBy(k => k).Take(7).ToArray();
         var id = new ZDOID(987654321L, 123u);
         // Original 1.0 data collection API; direct setters avoid world/revision machinery in this fixture.
         ZDOExtraData.Set(id, sample[6], 0f);
@@ -288,10 +459,15 @@ internal static class ManagedContracts
         ZDOExtraData.Set(id, sample[1], new Vector3(1, 2, 3));
         ZDOExtraData.Set(id, sample[2], Quaternion.identity);
         ZDOExtraData.Set(id, applied, 1);
-        ZDOExtraData.Set(id, sample[3], 123456789L);
+        ZDOExtraData.Set(id, maskKey, eightEffects);
         ZDOExtraData.Set(id, sample[4], "한글 snapshot");
         ZDOExtraData.Set(id, sample[5], new byte[] { 0, 1, 255 });
         ZDOExtraData.Set(id, "foreign.mod".GetStableHashCode(), 999f);
+        ZDOExtraData.Set(id, "CreatureManager_SoulboundReady".GetStableHashCode(), 120000L);
+        ZDOExtraData.Set(id, "CreatureManager_SoulboundPulse".GetStableHashCode(), 10000L);
+        var link = ZDO.GetHashZDOID("CreatureManager_SoulLink0");
+        ZDOExtraData.Set(id, link.Key, 991L);
+        ZDOExtraData.Set(id, link.Value, 1);
         string encoded = (string)modifiers.GetMethod("SerializeModifierState", Static)!.Invoke(null, new object[] { id })!;
         ZPackage package = new(Convert.FromBase64String(encoded));
         MethodInfo read = modifiers.GetMethod("TryDeserializeModifierState", Static)!;
@@ -310,7 +486,7 @@ internal static class ManagedContracts
         Require(package.ReadInt() == 1 && package.ReadInt() == sample[1] && package.ReadVector3() == new Vector3(1, 2, 3), "Vector section");
         Require(package.ReadInt() == 1 && package.ReadInt() == sample[2] && package.ReadQuaternion() == Quaternion.identity, "Quaternion section");
         Require(package.ReadInt() == 1 && package.ReadInt() == applied && package.ReadInt() == 1, "Int section");
-        Require(package.ReadInt() == 1 && package.ReadInt() == sample[3] && package.ReadLong() == 123456789L, "Long section");
+        Require(package.ReadInt() == 1 && package.ReadInt() == maskKey && package.ReadLong() == eightEffects, "Full eight-effect mask survives the snapshot");
         Require(package.ReadInt() == 1 && package.ReadInt() == sample[4] && package.ReadString() == "한글 snapshot", "String section");
         Require(package.ReadInt() == 1 && package.ReadInt() == sample[5] && package.ReadByteArray().SequenceEqual(new byte[] { 0, 1, 255 }), "Byte-array section");
         Require(package.GetPos() == package.Size(), "No trailing snapshot bytes");

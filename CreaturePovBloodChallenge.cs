@@ -18,7 +18,8 @@ internal static partial class CreaturePovCompatibility
     // 1: queued, 2: effects attempted (never replay after a partial failure),
     // 3: completed, 4: failed. Only the owner advances the state.
     private static Harmony? _bloodHarmony;
-    private static MethodInfo? _bloodGiveMethod, _bloodPhaseMethod;
+    private static MethodInfo? _bloodGiveMethod;
+    private static readonly List<MethodInfo> BloodContractMethods = new();
     private static Action<Character, int>? _bloodGive;
     private static Action<Character, int>? _bloodOriginalFill;
     private static bool _bloodAccepting;
@@ -32,6 +33,7 @@ internal static partial class CreaturePovCompatibility
         internal int BaseLevel;
         internal int Runes;
         internal bool Full;
+        internal int GiveDepth;
         internal bool LevelAssigned;
         internal bool CompletedWithoutLevel;
     }
@@ -53,9 +55,20 @@ internal static partial class CreaturePovCompatibility
         Type difficulty = assembly.GetType("PassiveTree.EnemyDifficulty", true)!;
         MethodInfo give = StaticMethod(stars, "Give", typeof(void), typeof(Character), typeof(int));
         MethodInfo phase = StaticMethod(phases, "Give", typeof(void), typeof(Character), carry);
-        ValidateBloodGive(PatchProcessor.GetOriginalInstructions(give));
-        RequireMember(give, StaticMethod(mods, "Fill", typeof(void), typeof(Character), typeof(int)));
-        RequireMember(give, StaticMethod(difficulty, "Ensure", typeof(void), typeof(Character)));
+        MethodInfo? explicitCap = AccessTools.DeclaredMethod(stars, "Give", new[] { typeof(Character), typeof(int), typeof(int) });
+        MethodInfo body = explicitCap ?? give;
+        if (explicitCap != null)
+        {
+            MethodInfo cap = StaticMethod(stars, "get_Cap", typeof(int));
+            var forwarding = PatchProcessor.GetOriginalInstructions(give).Where(code => code.opcode != OpCodes.Nop).ToArray();
+            if (!explicitCap.IsStatic || explicitCap.ReturnType != typeof(void) || forwarding.Length != 5 ||
+                !forwarding[0].IsLdarg(0) || !forwarding[1].IsLdarg(1) || !forwarding[2].Calls(cap) ||
+                !forwarding[3].Calls(explicitCap) || forwarding[4].opcode != OpCodes.Ret)
+                throw new NotSupportedException("PoV blood-rune forwarding contract changed");
+        }
+        ValidateBloodGive(PatchProcessor.GetOriginalInstructions(body), explicitCap != null);
+        RequireMember(body, StaticMethod(mods, "Fill", typeof(void), typeof(Character), typeof(int)));
+        RequireMember(body, StaticMethod(difficulty, "Ensure", typeof(void), typeof(Character)));
         RequireLiteral(phase, "pt.boss.phase-stars");
         RequireLiteral(phase, "pt.boss.phase-mods");
         RequireLiteral(phase, "pt.boss.stars");
@@ -64,17 +77,41 @@ internal static partial class CreaturePovCompatibility
         ValidateBloodPhase(PatchProcessor.GetOriginalInstructions(phase));
         if (carry.GetField("Stars", BindingFlags.Public | BindingFlags.Instance)?.FieldType != typeof(int))
             throw new NotSupportedException("PoV boss phase carry representation changed");
-        if (HasExternalBloodPatches(give) || HasExternalBloodPatches(phase))
-            throw new NotSupportedException("another patch already changes PoV blood or phase assignment");
+        var paidCallers = new List<MethodInfo>();
         _bloodGiveMethod = give;
-        _bloodPhaseMethod = phase;
+        BloodContractMethods.Add(give);
+        BloodContractMethods.Add(phase);
+        if (explicitCap != null)
+        {
+            BloodContractMethods.Add(body);
+            foreach (var (type, name) in new[] { ("BossStars+Bowl_Spawn", "Postfix"), ("CorruptZone", "SpawnMother"), ("MonolithBoss+Altar+Stand", "Offer") })
+            {
+                var caller = AccessTools.DeclaredMethod(assembly.GetType("PassiveTree." + type, true)!, name)
+                    ?? throw new NotSupportedException("PoV paid summon caller missing: " + type);
+                FindPaidGrant(PatchProcessor.GetOriginalInstructions(caller), caller);
+                paidCallers.Add(caller);
+            }
+            BloodContractMethods.AddRange(paidCallers);
+        }
+        if (BloodContractMethods.Any(HasExternalBloodPatches))
+            throw new NotSupportedException("another patch already changes PoV blood or phase assignment");
         _bloodGive = (Action<Character, int>)Delegate.CreateDelegate(typeof(Action<Character, int>), give);
         _bloodOriginalFill = (Action<Character, int>)Delegate.CreateDelegate(typeof(Action<Character, int>),
             StaticMethod(mods, "Fill", typeof(void), typeof(Character), typeof(int)));
         _bloodHarmony = new Harmony("sighsorry.CreatureManager.PoV.Blood");
-        _bloodHarmony.Patch(give,
-            prefix: new HarmonyMethod(typeof(CreaturePovCompatibility), nameof(BloodGivePrefix)),
-            transpiler: new HarmonyMethod(typeof(CreaturePovCompatibility), nameof(BloodGiveTranspiler)));
+        if (explicitCap == null)
+            _bloodHarmony.Patch(give, prefix: new HarmonyMethod(typeof(CreaturePovCompatibility), nameof(BloodGivePrefix)),
+                transpiler: new HarmonyMethod(typeof(CreaturePovCompatibility), nameof(BloodGiveTranspiler)));
+        else
+        {
+            // The shared Give now also sets absolute content and map star counts.
+            // Only the paid call sites may create an additive CM receipt.
+            foreach (var caller in paidCallers)
+                _bloodHarmony.Patch(caller, transpiler: new HarmonyMethod(typeof(CreaturePovCompatibility), nameof(PaidGrantTranspiler)));
+            _bloodHarmony.Patch(body, prefix: new HarmonyMethod(typeof(CreaturePovCompatibility), nameof(BloodBodyPrefix)),
+                transpiler: new HarmonyMethod(typeof(CreaturePovCompatibility), nameof(BloodGiveTranspiler)),
+                finalizer: new HarmonyMethod(typeof(CreaturePovCompatibility), nameof(BloodBodyFinalizer)));
+        }
         _bloodHarmony.Patch(phase,
             prefix: new HarmonyMethod(typeof(CreaturePovCompatibility), nameof(BloodPhasePrefix)),
             transpiler: new HarmonyMethod(typeof(CreaturePovCompatibility), nameof(BloodPhaseTranspiler)),
@@ -83,12 +120,75 @@ internal static partial class CreaturePovCompatibility
         _bloodAccepting = true;
     }
 
-    // Keep the original owner/positive-rune guard, storage, Ensure, heal and logging.
-    // Only the two effect sinks are replaced, so a changed helper is not reimplemented.
-    private static void ValidateBloodGive(List<CodeInstruction> instructions)
+    private static int BloodLocal(CodeInstruction code)
+    {
+        if (code.operand is LocalVariableInfo local) return local.LocalIndex;
+        if (code.opcode == OpCodes.Stloc_0 || code.opcode == OpCodes.Ldloc_0) return 0;
+        if (code.opcode == OpCodes.Stloc_1 || code.opcode == OpCodes.Ldloc_1) return 1;
+        if (code.opcode == OpCodes.Stloc_2 || code.opcode == OpCodes.Ldloc_2) return 2;
+        if (code.opcode == OpCodes.Stloc_3 || code.opcode == OpCodes.Ldloc_3) return 3;
+        return Convert.ToInt32(code.operand);
+    }
+
+    private static int FindPaidGrant(List<CodeInstruction> instructions, MethodBase caller)
     {
         var codes = instructions.Where(code => code.opcode != OpCodes.Nop).ToList();
-        FindBloodCap(codes);
+        (string source, string method) = caller.DeclaringType?.Name switch
+        {
+            "Bowl_Spawn" => ("PassiveTree.BossAltarBlood", "Spend"),
+            "CorruptZone" => ("PassiveTree.BlightAltar", "SpendBlood"),
+            "Stand" => ("PassiveTree.MonolithBoss+Altar+Stand", "get_Blood"),
+            _ => throw new NotSupportedException("Unknown PoV paid summon caller")
+        };
+        int spend = codes.FindIndex(code => code.operand is MethodInfo m && m.DeclaringType?.FullName == source &&
+            m.Name == method && m.ReturnType == typeof(int));
+        int give = codes.FindIndex(code => code.Calls(_bloodGiveMethod!));
+        if (spend < 0 || spend + 4 >= give || !codes[spend + 1].IsStloc() || !codes[spend + 2].IsLdloc() ||
+            !codes[give - 1].IsLdloc() || BloodLocal(codes[spend + 1]) != BloodLocal(codes[spend + 2]) ||
+            BloodLocal(codes[spend + 1]) != BloodLocal(codes[give - 1]) || !codes[spend + 3].LoadsConstant(0) ||
+            (codes[spend + 4].opcode != OpCodes.Ble && codes[spend + 4].opcode != OpCodes.Ble_S) ||
+            codes[spend + 4].operand is not Label skip || !codes.Skip(give + 1).Any(code => code.labels.Contains(skip)) ||
+            codes.Skip(spend + 2).Take(give - spend - 2).Any(code => code.IsStloc() && BloodLocal(code) == BloodLocal(codes[give - 1])) ||
+            codes.Count(code => code.Calls(_bloodGiveMethod!)) != 1)
+            throw new NotSupportedException("PoV paid rune source changed: " + caller.Name);
+        if (method == "get_Blood" && !(give + 3 < codes.Count && codes[give + 1].IsLdarg(0) &&
+            codes[give + 2].LoadsConstant(0) && codes[give + 3].operand is MethodInfo clear &&
+            clear.DeclaringType == caller.DeclaringType && clear.Name == "SetBlood"))
+            throw new NotSupportedException("PoV monolith rune consumption changed");
+        return instructions.IndexOf(codes[give]);
+    }
+
+    private static IEnumerable<CodeInstruction> PaidGrantTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase __originalMethod)
+    {
+        var codes = instructions.ToList();
+        codes[FindPaidGrant(codes, __originalMethod)].operand = AccessTools.DeclaredMethod(typeof(CreaturePovCompatibility), nameof(GivePaidRunes));
+        return codes;
+    }
+
+    private static void GivePaidRunes(Character c, int stars)
+    {
+        if (BloodGivePrefix(c, stars)) _bloodGive!(c, stars);
+    }
+
+    // A foreign hook can reenter Give for the same boss during SetLevel or Fill.
+    private static void BloodBodyPrefix(Character __0, out BloodReplay? __state)
+    {
+        __state = FindBloodReplay(__0);
+        if (__state != null) __state.GiveDepth++;
+    }
+
+    private static Exception? BloodBodyFinalizer(BloodReplay? __state, Exception? __exception)
+    {
+        if (__state != null) __state.GiveDepth--;
+        return __exception;
+    }
+
+    // Keep the original owner/positive-rune guard, storage, Ensure, heal and logging.
+    // Only the two effect sinks are replaced, so a changed helper is not reimplemented.
+    private static int ValidateBloodGive(List<CodeInstruction> instructions, bool explicitCap)
+    {
+        var codes = instructions.Where(code => code.opcode != OpCodes.Nop).ToList();
+        int capIndex = FindBloodCap(instructions, explicitCap);
         int[] levels = Enumerable.Range(0, codes.Count).Where(i => codes[i].operand is MethodInfo method &&
             method.DeclaringType == typeof(Character) && method.Name == nameof(Character.SetLevel)).ToArray();
         int[] fills = Enumerable.Range(0, codes.Count).Where(i => codes[i].operand is MethodInfo method &&
@@ -119,28 +219,31 @@ internal static partial class CreaturePovCompatibility
             working + 1 >= codes.Count || (codes[working + 1].opcode != OpCodes.Brfalse && codes[working + 1].opcode != OpCodes.Brfalse_S) ||
             codes[working + 1].operand is not Label skipFill || !codes.Skip(fills[0] + 1).Take(ensure - fills[0]).Any(code => code.labels.Contains(skipFill)))
             throw new NotSupportedException("PoV blood-rune modifier budget or rarity guard changed");
+        return capIndex;
     }
 
-    private static int FindBloodCap(List<CodeInstruction> codes)
+    private static int FindBloodCap(List<CodeInstruction> codes, bool explicitCap)
     {
         List<CodeInstruction> original = codes;
         codes = codes.Where(code => code.opcode != OpCodes.Nop).ToList();
-        int[] caps = Enumerable.Range(0, codes.Count).Where(i => codes[i].operand is MethodInfo method &&
-            method.DeclaringType?.FullName == "PassiveTree.BossStars" && method.Name == "get_Cap").ToArray();
+        MethodInfo minInt = AccessTools.DeclaredMethod(typeof(UnityEngine.Mathf), "Min", new[] { typeof(int), typeof(int) });
+        int[] caps = Enumerable.Range(1, Math.Max(0, codes.Count - 1)).Where(i => codes[i].Calls(minInt)).Select(i => i - 1).ToArray();
         if (caps.Length == 0)
         {
-            if (codes.Any(code => code.opcode == OpCodes.Starg || code.opcode == OpCodes.Starg_S))
+            if (explicitCap || codes.Any(code => code.opcode == OpCodes.Starg || code.opcode == OpCodes.Starg_S ||
+                    code.operand is MethodInfo m && m.DeclaringType?.FullName == "PassiveTree.BossStars" && m.Name == "get_Cap"))
                 throw new NotSupportedException("PoV rune input mutation changed");
             return -1;
         }
         int cap = caps[0];
+        bool validSource = explicitCap ? codes[cap].IsLdarg(2) : (codes[cap].operand is MethodInfo getter &&
+            getter.DeclaringType?.FullName == "PassiveTree.BossStars" && getter.Name == "get_Cap" &&
+            getter.IsStatic && getter.ReturnType == typeof(int) && getter.GetParameters().Length == 0);
         int level = codes.FindIndex(code => code.operand is MethodInfo method &&
             method.DeclaringType == typeof(Character) && method.Name == nameof(Character.SetLevel));
         int rolled = codes.FindIndex(code => Equals(code.operand, "pt.boss.rolled"));
         if (caps.Length != 1 || cap < 1 || cap + 2 >= codes.Count || cap >= level || codes[cap - 1].opcode != OpCodes.Ldarg_1 ||
-            codes[cap].operand is not MethodInfo getter || getter.ReturnType != typeof(int) || getter.GetParameters().Length != 0 ||
-            codes[cap + 1].operand is not MethodInfo min || min.DeclaringType != typeof(UnityEngine.Mathf) || min.Name != "Min" ||
-            min.ReturnType != typeof(int) || !min.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { typeof(int), typeof(int) }) ||
+            !validSource ||
             (codes[cap + 2].opcode != OpCodes.Starg && codes[cap + 2].opcode != OpCodes.Starg_S) ||
             (codes[cap + 2].operand is ParameterInfo parameter ? parameter.Position : Convert.ToInt32(codes[cap + 2].operand)) != 1 ||
             !codes.Take(cap).Any(code => code.operand is MethodInfo owner && owner.DeclaringType == typeof(ZNetView) && owner.Name == nameof(ZNetView.IsOwner)) ||
@@ -189,11 +292,10 @@ internal static partial class CreaturePovCompatibility
         return codes;
     }
 
-    private static IEnumerable<CodeInstruction> BloodGiveTranspiler(IEnumerable<CodeInstruction> instructions)
+    private static IEnumerable<CodeInstruction> BloodGiveTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase __originalMethod)
     {
         List<CodeInstruction> codes = instructions.ToList();
-        ValidateBloodGive(codes);
-        int cap = FindBloodCap(codes);
+        int cap = ValidateBloodGive(codes, __originalMethod.GetParameters().Length == 3);
         if (cap >= 0)
         {
             var character = new CodeInstruction(OpCodes.Ldarg_0);
@@ -226,7 +328,7 @@ internal static partial class CreaturePovCompatibility
         return info != null && info.Owners.Any(owner => owner != "sighsorry.CreatureManager.PoV.Blood");
     }
 
-    private static string BloodPatchContract() => string.Join(";", new[] { _bloodGiveMethod, _bloodPhaseMethod }.SelectMany(method =>
+    private static string BloodPatchContract() => string.Join(";", BloodContractMethods.SelectMany(method =>
     {
         Patches? patches = method == null ? null : Harmony.GetPatchInfo(method);
         return patches == null ? Array.Empty<string>() : new[] { patches.Prefixes, patches.Postfixes, patches.Transpilers, patches.Finalizers }
@@ -282,8 +384,11 @@ internal static partial class CreaturePovCompatibility
         return false;
     }
 
+    private static BloodReplay? FindBloodReplay(Character character) =>
+        BloodReplays.Count == 0 ? null : BloodReplays.LastOrDefault(replay => ReferenceEquals(replay.Character, character));
+
     private static BloodReplay? ReplayFor(Character character) =>
-        BloodReplays.LastOrDefault(replay => ReferenceEquals(replay.Character, character));
+        FindBloodReplay(character) is { GiveDepth: <= 1 } replay ? replay : null;
 
     internal static bool IsBloodLevelWrite(Character character) => ReplayFor(character) != null ||
         BloodPhases.Any(scope => ReferenceEquals(scope.Character, character));
@@ -418,7 +523,8 @@ internal static partial class CreaturePovCompatibility
         RemoveHarmony(ref _bloodHarmony);
         _bloodGive = null;
         _bloodOriginalFill = null;
-        _bloodGiveMethod = _bloodPhaseMethod = null;
+        _bloodGiveMethod = null;
+        BloodContractMethods.Clear();
         _bloodPatchContract = null;
         BloodReplays.Clear();
         BloodPhases.Clear();

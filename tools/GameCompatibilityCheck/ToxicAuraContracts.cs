@@ -158,9 +158,12 @@ internal static class ToxicAuraContracts
         var aura = module.GetType(Aura.FullName);
         Require(!Calls(aura.Methods.Single(m => m.Name == "LateUpdate")).Any(m => m.Name == "IsOwner"), "nonowners can display the replicated aura");
         Require(Calls(aura.Methods.Single(m => m.Name == "Track")).Any(m => m.Name == "IsDedicated"), "headless server does not attach visuals");
-        var factory = module.GetType("CreatureManager.CreaturePrefabRegistry").Methods.Single(m => m.Name == "RegisterToxicAuraEffect");
-        Require(!Calls(factory).Any(m => m.Name == "AddComponent" || m.Name == "RegisterPrefab" || m.Name == "RegisterWithZNetScene"),
-            "visual template adds no networking/gameplay/lifetime components or network registration");
+        var particles = module.GetType("CreatureManager.CreatureSignalFx");
+        Require(Calls(aura.Methods.Single(m => m.Name == "LateUpdate")).Any(m => m.Name == "CreateAura") &&
+                !particles.Methods.Where(m => m.HasBody).SelectMany(Calls).Any(m =>
+                    m.Name is "Instantiate" or "RegisterPrefab" or "RegisterWithZNetScene" ||
+                    m is GenericInstanceMethod { Name: "AddComponent" } add && add.GenericArguments.Any(t => t.Name is not ("ParticleSystem" or "CreatureSignalFollow"))),
+            "custom aura draws only local particles without copying a gameplay prefab or registering a view");
         Require(!Calls(aura.Methods.Single(m => m.Name == "ApplyPoison")).Any(m => m.Name == "GetAllCharacters" || m.Name == "GetCharactersInRange" || m.Name == "OverlapSphere"),
             "selection uses only existing players, without an all-creature or overlap scan");
         Require(typeof(Character).GetMethod("GetCollider")!.IsPublic && typeof(BaseAI).GetMethod("IsEnemy", new[] { typeof(Character), typeof(Character) })!.IsPublic,

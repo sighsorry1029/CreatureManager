@@ -24,11 +24,14 @@ internal static class TargetingContracts
     private static readonly Player A = New<Player>(), B = New<Player>(), C = New<Player>();
     private static readonly ZNetView View = New<ZNetView>();
     private static readonly List<Player> Players = new();
+    private static readonly Dictionary<Component, Transform> Transforms = new(new IdentityComparer<Component>());
+    private static readonly Dictionary<Transform, Vector3> Positions = new(new IdentityComparer<Transform>());
     private static readonly HashSet<Character> Dead = new(new IdentityComparer<Character>()), Friendly = new(new IdentityComparer<Character>()),
         Unseen = new(new IdentityComparer<Character>()), Lava = new(new IdentityComparer<Character>());
     private static readonly HashSet<Player> Ghost = new(new IdentityComparer<Player>()), DebugFly = new(new IdentityComparer<Player>());
     private static ConfigEntryBase Mode = null!;
-    private static ConfigEntry<float> Interval = null!, HoldDuration = null!;
+    private static ConfigEntry<string> AdditionalPrefabs = null!;
+    private static ConfigEntry<float> Interval = null!, HoldDuration = null!, DistantMultiplier = null!;
     private static ConfigEntry<int> Chance = null!;
     private static Character? Current;
     private static Player? Local;
@@ -42,7 +45,7 @@ internal static class TargetingContracts
     {
         Targeting = plugin.GetType("CreatureManager.CreatureTargeting", true)!;
         Type entry = plugin.GetType("CreatureManager.CreatureManagerPlugin", true)!;
-        string[] names = { "PlayerTargetSwitching", "PlayerTargetSwitchInterval", "PlayerTargetSwitchChance", "PlayerTargetHoldDuration" };
+        string[] names = { "PlayerTargetSwitching", "PlayerTargetSwitchInterval", "PlayerTargetSwitchChance", "PlayerTargetHoldDuration", "DistantTargetSwitchChanceMultiplier", "AdditionalTargetSwitchingPrefabs" };
         FieldInfo[] fields = names.Select(n => entry.GetField(n, All)!).ToArray();
         object?[] previous = fields.Select(f => f.GetValue(null)).ToArray();
         FieldInfo statesField = Targeting.GetField("States", All)!;
@@ -56,17 +59,23 @@ internal static class TargetingContracts
         Interval = config.Bind("AI", "Interval", 10f);
         Chance = config.Bind("AI", "Chance", 100);
         HoldDuration = config.Bind("AI", "Hold duration", 5f);
-        object[] entries = { Mode, Interval, Chance, HoldDuration };
+        DistantMultiplier = config.Bind("AI", "Distant multiplier", 1f);
+        AdditionalPrefabs = config.Bind("AI", "Prefabs", "");
+        object[] entries = { Mode, Interval, Chance, HoldDuration, DistantMultiplier, AdditionalPrefabs };
         EventHandler resetHandler = (EventHandler)Delegate.CreateDelegate(typeof(EventHandler), entry.GetMethod("ResetTargetingConfiguration", All)!);
+        EventHandler listHandler = (EventHandler)Delegate.CreateDelegate(typeof(EventHandler), entry.GetMethod("ReloadTargetSwitchingPrefabs", All)!);
+        EventHandler Handler(object setting) => ReferenceEquals(setting, AdditionalPrefabs) ? listHandler : resetHandler;
         try
         {
             // Avoid Unity Object's native type initializer while retaining the real state values.
             statesField.SetValue(null, Activator.CreateInstance(statesField.FieldType, new object[] { new IdentityComparer<Character>() }));
             for (int i = 0; i < fields.Length; i++) fields[i].SetValue(null, entries[i]);
-            foreach (object setting in entries) setting.GetType().GetEvent("SettingChanged")!.AddEventHandler(setting, resetHandler);
+            foreach (object setting in entries) setting.GetType().GetEvent("SettingChanged")!.AddEventHandler(setting, Handler(setting));
             CheckGates();
+            CheckRestrictedScope();
             CheckAttempts();
             CheckCandidates();
+            CheckDistantSwitch();
             CheckHoldingAndLifetime();
             CheckHoldDuration();
             CheckIntegration(plugin);
@@ -75,10 +84,10 @@ internal static class TargetingContracts
         {
             Call("ResetRuntimeState");
             statesField.SetValue(null, previousStates);
-            foreach (object setting in entries) setting.GetType().GetEvent("SettingChanged")!.RemoveEventHandler(setting, resetHandler);
+            foreach (object setting in entries) setting.GetType().GetEvent("SettingChanged")!.RemoveEventHandler(setting, Handler(setting));
             for (int i = 0; i < fields.Length; i++) fields[i].SetValue(null, previous[i]);
         }
-        System.Console.WriteLine($"AI targeting contracts: {Checks} checks passed. Default-off policy, combat/owner gates, interval/chance, animal tank and player candidates, bosses, configurable hold duration/cancellation, ownership revisions, live settings and teardown. Sensing/path/random boundaries substituted; no game session.");
+        System.Console.WriteLine($"AI targeting contracts: {Checks} checks passed. Default-off policy, restricted boss/Enforcer/prefab scope, combat/owner gates, chance bands, hold cancellation, ownership revisions, live settings and teardown. Unity boundaries substituted; no game session.");
     }
 
     private static void CheckGates()
@@ -102,6 +111,53 @@ internal static class TargetingContracts
             }
             Require(ReferenceEquals(Select(), Animal) && States.Count == 0 && Enumerations + Senses + Paths + Rolls == 0, "fast exit: " + gate);
         }
+    }
+
+    private static void CheckRestrictedScope()
+    {
+        const string restricted = "BossesEnforcersAndPrefabs";
+        Reset();
+        Mode.SetSerializedValue(restricted);
+        typeof(Character).GetField("m_nview", All)!.SetValue(Creature, View);
+        Require(ReferenceEquals(Select(), Animal) && States.Count == 0, "empty list excludes an ordinary creature");
+
+        ZDOExtraData.Set(Zdo.m_uid, "CreatureManager_KarmaEnforcerSummoned".GetStableHashCode(), 1);
+        Require(ReferenceEquals(Select(), Animal) && States.Count == 0 && Enumerations + Rolls + Paths == 0,
+            "an Enforcer minion does not start an attempt");
+        AdditionalPrefabs.Value = "greydwarf, , Troll";
+        Require(ReferenceEquals(Select(), Animal) && States.Count == 0, "prefab IDs are case-sensitive");
+        AdditionalPrefabs.Value = " Troll, Greydwarf, Greydwarf, ";
+        Select(); Now = 10; Current = Select();
+        Require(ReferenceEquals(Current, A), "listed minion switches after the normal interval");
+        AdditionalPrefabs.Value = "";
+        Require(States.Count == 0 && ReferenceEquals(Select(), Animal), "removing a listed prefab clears its hold");
+
+        Creature.m_boss = true; Current = Animal;
+        Select(); Now = 20;
+        Require(ReferenceEquals(Select(), A), "boss switches with an empty list");
+        Creature.m_boss = false;
+        ZDOExtraData.Set(Zdo.m_uid, "CreatureManager_KarmaEnforcer".GetStableHashCode(), 1);
+        Call("ResetRuntimeState"); Current = Animal;
+        Select(); Now = 30;
+        Require(ReferenceEquals(Select(), A), "non-boss Enforcer switches with an empty list");
+        SetPrefab("FrozenKing_p2"); Creature.m_boss = true;
+        AdditionalPrefabs.Value = "FrozenKing_p2";
+        Require(ReferenceEquals(Select(), Animal) && States.Count == 0, "boss, Enforcer and list cannot override the phase-two exclusion");
+        ZDOExtraData.Set(Zdo.m_uid, "CreatureManager_KarmaEnforcer".GetStableHashCode(), 0);
+        ZDOExtraData.Set(Zdo.m_uid, "CreatureManager_KarmaEnforcerSummoned".GetStableHashCode(), 0);
+
+        Hold();
+        AdditionalPrefabs.Value = "Gjall";
+        Require(States.Count == 1 && ReferenceEquals(Select(), A), "editing the list in On leaves unrestricted holds intact");
+        Mode.SetSerializedValue(restricted);
+        Require(States.Count == 0 && ReferenceEquals(Select(), Animal), "switching modes releases an ordinary creature's hold");
+        SetPrefab("Gjall");
+        Call("ResetRuntimeState"); Current = Animal;
+        Select(); Now += 10;
+        Require(ReferenceEquals(Select(), A), "configured prefabs remain eligible after a world-state reset");
+        Mode.SetSerializedValue("Off");
+        Require(ReferenceEquals(Select(), Animal) && States.Count == 0, "Off also excludes listed prefabs");
+        AdditionalPrefabs.Value = "";
     }
 
     private static void CheckAttempts()
@@ -166,6 +222,39 @@ internal static class TargetingContracts
         Require(ReferenceEquals(Select(), A), "lava remains allowed when creature does not skip lava targets");
     }
 
+    private static void CheckDistantSwitch()
+    {
+        void Prepare(float currentDistance, float bDistance, float cDistance, float roll, int chance = 25)
+        {
+            Reset(); Current = A; Players.Add(B); Players.Add(C);
+            Chance.Value = chance; DistantMultiplier.Value = 2; Roll = roll;
+            Place(Creature, 0); Place(A, currentDistance); Place(B, bDistance); Place(C, cDistance);
+            Select(A); Now = 10;
+        }
+
+        Prepare(3, 6, 12, 0.20f); Pick = 1;
+        Require(ReferenceEquals(Select(A), B) && Paths == 1, "base band still permits melee even with a farther candidate");
+        Prepare(3, 6, 12, 0.25f); Pick = 1;
+        Require(ReferenceEquals(Select(A), C) && Paths == 1 && Senses == 1 && Rolls == 1 && Enumerations == 1,
+            "bonus starts at the base cutoff and checks only the distant alternative");
+        Prepare(12, 12, 20, 0.49f); Pick = 1;
+        Require(ReferenceEquals(Select(A), C), "current target may be outside 8 m; equal distance is excluded");
+        Prepare(3, 6, 8, 0.40f);
+        Require(ReferenceEquals(Select(A), A) && Paths == 0 && Senses == 0, "exactly 8 m and closer never qualify for the bonus");
+        Prepare(20, 10, 12, 0.40f);
+        Require(ReferenceEquals(Select(A), A) && Paths == 0, "bonus cannot move to a closer ranged player");
+        Prepare(3, 10, 12, 0.50f);
+        Require(ReferenceEquals(Select(A), A) && Enumerations == 0 && Rolls == 1, "combined cutoff fails before scanning");
+        Prepare(12, 16, 20, 1f, chance: 60);
+        Require(ReferenceEquals(Select(A), C) && Rolls == 1, "capped total succeeds at the inclusive random maximum");
+        Prepare(3, 6, 12, 0.40f); Unseen.Add(C);
+        Require(ReferenceEquals(Select(A), A) && Paths == 0, "bonus respects sensing and cannot fall back to the near player");
+        Prepare(3, 14, 12, 0.40f); Path = false;
+        Require(ReferenceEquals(Select(A), A) && Paths == 1, "unreachable bonus pick consumes one path check");
+        Now = 11; Path = true;
+        Require(ReferenceEquals(Select(A), A) && Enumerations == 1, "failed bonus consumes the interval");
+    }
+
     private static void CheckHoldingAndLifetime()
     {
         Hold(); Now = 14;
@@ -190,13 +279,14 @@ internal static class TargetingContracts
             }
             Require(ReferenceEquals(Select(), Animal), "hold canceled: " + reason);
         }
-        foreach (string change in new[] { "off", "chance", "interval", "hold" })
+        foreach (string change in new[] { "off", "chance", "interval", "hold", "distant" })
         {
             Hold();
             if (change == "off") Mode.SetSerializedValue("Off");
             if (change == "chance") Chance.Value = 25;
             if (change == "interval") Interval.Value = 20;
             if (change == "hold") HoldDuration.Value = 8;
+            if (change == "distant") DistantMultiplier.Value = 2;
             Require(States.Count == 0, "live setting clears state: " + change);
             Now = 12; Require(ReferenceEquals(Select(), Animal), "live setting releases hold: " + change);
         }
@@ -266,9 +356,11 @@ internal static class TargetingContracts
         Require(Calls("CreatureManagerCharacterOnDestroyPatch", "Prefix", "ForgetCharacter") &&
                 Calls("CreatureManagerZNetSceneOnDestroyPatch", "Prefix", "ResetRuntimeState"), "teardown hooks connected");
         var entry = module.GetType("CreatureManager.CreatureManagerPlugin");
-        int Handlers(string name) => entry.Methods.Single(m => m.Name == name).Body.Instructions.Count(i =>
-            i.Operand is MethodReference m && m.Name == "ResetTargetingConfiguration");
-        Require(Handlers("Awake") == 4 && Handlers("UnsubscribeConfigHandlers") == 4, "all four config events subscribe and unsubscribe");
+        int Handlers(string name, string handler) => entry.Methods.Single(m => m.Name == name).Body.Instructions.Count(i =>
+            i.Operand is MethodReference m && m.Name == handler);
+        Require(Handlers("Awake", "ResetTargetingConfiguration") == 5 && Handlers("UnsubscribeConfigHandlers", "ResetTargetingConfiguration") == 5 &&
+            Handlers("Awake", "ReloadTargetSwitchingPrefabs") == 1 && Handlers("UnsubscribeConfigHandlers", "ReloadTargetSwitchingPrefabs") == 1 &&
+            Calls("CreatureManagerPlugin", "Awake", "SetAdditionalPrefabs"), "initial list loaded and all config handlers paired");
     }
 
     private static void Hold()
@@ -279,7 +371,8 @@ internal static class TargetingContracts
 
     private static void Reset()
     {
-        Mode.SetSerializedValue("On"); Interval.Value = 10; Chance.Value = 100; HoldDuration.Value = 5;
+        Mode.SetSerializedValue("On"); Interval.Value = 10; Chance.Value = 100; HoldDuration.Value = 5; DistantMultiplier.Value = 1;
+        Positions.Clear();
         Call("ResetRuntimeState");
         Current = Animal; Now = Roll = 0; Pick = 0; OwnerId = 41;
         Owner = Valid = Alerted = Path = true; Tamed = Cinematic = false;
@@ -312,8 +405,10 @@ internal static class TargetingContracts
             string type = method.DeclaringType.FullName;
             string? boundary = type switch
             {
-                "UnityEngine.Object" => method.Name switch { "op_Equality" => nameof(Equal), "op_Inequality" => nameof(NotEqual), _ => null },
+                "UnityEngine.Object" => method.Name switch { "op_Equality" => nameof(Equal), "op_Inequality" => nameof(NotEqual), "GetInstanceID" => nameof(InstanceId), _ => null },
                 "UnityEngine.Time" => method.Name == "get_time" ? nameof(TimeNow) : null,
+                "UnityEngine.Component" when method.Name == "get_transform" => nameof(GetTransform),
+                "UnityEngine.Transform" when method.Name == "get_position" => nameof(GetPosition),
                 "UnityEngine.Random" => method.Name switch { "get_value" => nameof(RandomRoll), "Range" => nameof(RandomPick), _ => null },
                 "ZNetView" => method.Name switch { "IsValid" => nameof(IsValid), "IsOwner" => nameof(IsOwner), "GetZDO" => nameof(GetZdo), _ => null },
                 "ZDO" => method.Name == "GetOwner" ? nameof(GetOwner) : null,
@@ -325,7 +420,11 @@ internal static class TargetingContracts
                 _ => type == Targeting.FullName && method.Name == "HasPath" ? nameof(HasPath) : null
             };
             MethodInfo? target = boundary == null ? null : typeof(TargetingContracts).GetMethod(boundary, All);
+            // Execute the original boss flag getter without initializing Character's native animation hashes.
+            if (type == "Character" && method.Name == "IsBoss") target = Copy((MethodInfo)method.ResolveReflection());
             if (target == null && type == Targeting.FullName) target = Copy((MethodInfo)method.ResolveReflection());
+            if (target == null && type == "CreatureManager.CreatureKarmaManager" && method.Name is "IsEnforcer" or "TryGetRuntimeEnforcerSettings")
+                target = Copy((MethodInfo)method.ResolveReflection());
             if (target == null) continue;
             instruction.OpCode = Mono.Cecil.Cil.OpCodes.Call;
             instruction.Operand = copy.Module.ImportReference(target);
@@ -340,7 +439,15 @@ internal static class TargetingContracts
         public int GetHashCode(T value) => RuntimeHelpers.GetHashCode(value);
     }
     private static bool Equal(UnityEngine.Object a, UnityEngine.Object b) => ReferenceEquals(a, b);
+    private static int InstanceId(UnityEngine.Object obj) => RuntimeHelpers.GetHashCode(obj);
     private static bool NotEqual(UnityEngine.Object a, UnityEngine.Object b) => !ReferenceEquals(a, b);
+    private static void Place(Component character, float distance)
+    {
+        if (!Transforms.TryGetValue(character, out var transform)) Transforms[character] = transform = New<Transform>();
+        Positions[transform] = new Vector3(30f, 5f, distance - 10f);
+    }
+    private static Transform GetTransform(Component component) => Transforms[component];
+    private static Vector3 GetPosition(Transform transform) => Positions[transform];
     private static float TimeNow() => Now;
     private static float RandomRoll() { Rolls++; return Roll; }
     private static int RandomPick(int min, int max) => max == 1 ? 0 : Pick;

@@ -19,8 +19,31 @@ internal static class CreatureModifierManager
             HarmonyLib.AccessTools.DeclaredMethod(typeof(Character), "AddSpiritDamage", new[] { typeof(float), typeof(short) }));
     private const string AppliedKey = "CreatureManager_ModifiersApplied";
     private const string Mask64Key = "CreatureManager_ModifierMask64";
+    internal const string OverwhelmingKey = "CreatureManager_OverwhelmingBonus";
+    internal const string DefiantKey = "CreatureManager_DefiantReduction";
+    private const string BlindingRangeKey = "CreatureManager_BlindingRange";
+    private const string BlindingChanceKey = "CreatureManager_BlindingChance";
+    private const string BlindingDurationKey = "CreatureManager_BlindingDuration";
+    private const float OverwhelmingDefault = 0.4f;
+    private const float DefiantDefault = 0.6f;
     private const string ArmoredReductionKey = "CreatureManager_ArmoredReduction";
     private const string EnragedBonusKey = "CreatureManager_EnragedBonus";
+    private const string VoidcallerCooldownKey = "CreatureManager_VoidcallerCooldown";
+    private const string VoidcallerDelayKey = "CreatureManager_VoidcallerWarning";
+    private const string VoidcallerRadiusKey = "CreatureManager_VoidcallerRadius";
+    private const string VoidcallerHeightKey = "CreatureManager_VoidcallerHeight";
+    private const float VoidcallerDefaultCooldown = 25f;
+    private const float VoidcallerDefaultDelay = 1f;
+    private const float VoidcallerDefaultRadius = 3f;
+    private const float VoidcallerDefaultHeight = 8f;
+    private const string NecromancerChannelKey = "CreatureManager_NecromancerChannelSeconds";
+    private const string NecromancerMaxRaisesKey = "CreatureManager_NecromancerMaxRaises";
+    private const float NecromancerDefaultChannelSeconds = 3f;
+    private const int NecromancerDefaultMaxRaises = 5;
+    private const string DisorientingChanceKey = "CreatureManager_DisorientingChance";
+    private const string DisorientingDurationKey = "CreatureManager_DisorientingDuration";
+    private const string HomingStrongChanceKey = "CreatureManager_HomingStrongChance";
+    private const float HomingDefaultStrongChance = 0.5f;
     private const string DeathwardHealthKey = "CreatureManager_DeathwardHealth";
     private const string DeathwardCooldownKey = "CreatureManager_DeathwardCooldown";
     private const string DeathwardMaxActivationsKey = "CreatureManager_DeathwardMaxActivations";
@@ -65,6 +88,7 @@ internal static class CreatureModifierManager
     private const string AdrenalineDrainDurationKey = "CreatureManager_AdrenalineDrainDuration";
     private const string CorrosiveChanceKey = "CreatureManager_CorrosiveChance";
     private const string CorrosivePowerKey = "CreatureManager_CorrosivePower";
+    private const string CorrosionPerSecondKey = "CreatureManager_CorrosionPerSecond";
     private const string CorrosiveDurationKey = "CreatureManager_CorrosiveDuration";
     private const string AdaptivePowerKey = "CreatureManager_AdaptivePower";
     private const string UnflinchingPowerKey = "CreatureManager_UnflinchingPower";
@@ -83,6 +107,7 @@ internal static class CreatureModifierManager
     private const string BlinkCooldownKey = "CreatureManager_BlinkCooldown";
     private const string BlinkMaxRangeKey = "CreatureManager_BlinkMaxRange";
     private const string BlinkNextTimeKey = "CreatureManager_BlinkNextTime";
+    private const float BlinkAlertGraceSeconds = 3f;
     private const string BlinkAlertStartTimeKey = "CreatureManager_BlinkAlertStartTime";
     private const string KnockbackPowerKey = "CreatureManager_KnockbackPower";
     private const string KnockbackCooldownKey = "CreatureManager_KnockbackCooldown";
@@ -115,6 +140,7 @@ internal static class CreatureModifierManager
     private const string PlayerDisruptiveEitrPowerKey = "CreatureManager_PlayerDisruptiveEitrPower";
     private const string PlayerDisruptiveUntilKey = "CreatureManager_PlayerDisruptiveUntil";
     private const string PlayerCorrosivePowerKey = "CreatureManager_PlayerCorrosivePower";
+    private const string PlayerCorrosionPerSecondKey = "CreatureManager_PlayerCorrosionPerSecond";
     private const string PlayerCorrosiveUntilKey = "CreatureManager_PlayerCorrosiveUntil";
     private const string LevelContentName = "CreatureManager_LevelContent";
     private const string StarGroupName = "CreatureManager_StarGroup";
@@ -128,19 +154,18 @@ internal static class CreatureModifierManager
     private const string BlamerActiveIconName = "CreatureManager_BlamerActiveIcon";
     private const string BossLevelContentName = "CreatureManager_BossLevelContent";
     private const string ResistanceTextName = "CreatureManager_ResistanceText";
-    private const string ExposedStatusName = "CreatureManager_ExposedStatus";
-    private const string WeakenedStatusName = "CreatureManager_WeakenedStatus";
-    private const string WitheredStatusName = "CreatureManager_WitheredStatus";
-    private const string CripplingStatusName = "CreatureManager_CripplingStatus";
-    private const string DisruptiveStatusName = "CreatureManager_DisruptiveStatus";
-    private const string AdrenalineDrainStatusName = "CreatureManager_AdrenalineDrainStatus";
-    private const string CorrosiveStatusName = "CreatureManager_CorrosiveStatus";
+    private const string ExposedStatusName = CreatureAfflictionStatus.Prefix + "Exposed";
+    private const string WeakenedStatusName = CreatureAfflictionStatus.Prefix + "Weakened";
+    private const string WitheredStatusName = CreatureAfflictionStatus.Prefix + "Withered";
+    private const string CripplingStatusName = CreatureAfflictionStatus.Prefix + "Crippling";
+    private const string DisruptiveStatusName = CreatureAfflictionStatus.Prefix + "Disruptive";
+    private const string AdrenalineDrainStatusName = CreatureAfflictionStatus.Prefix + "AdrenalineDrain";
+    private const string CorrosiveStatusName = CreatureAfflictionStatus.Prefix + "Corrosive";
     private const string ReflectionDamageRequestRpc = "CreatureManager_RequestReflectionDamage";
     private const string ReflectionDamageRpc = "CreatureManager_ReflectionDamage";
     private const string ReflectionEffectRpc = "CreatureManager_ReflectionEffect";
     private const string VortexHitEffectRpc = "CreatureManager_VortexHitEffect";
     private const string VortexHitEffectRequestRpc = "CreatureManager_VortexHitEffectRequest";
-    private const string BlinkEffectRpc = "CreatureManager_BlinkEffect";
     private const string DeathwardEffectRpc = "CreatureManager_DeathwardEffect";
     private const string ReapingFeedbackRpc = "CreatureManager_ReapingFeedback";
     private const string ReapingDirectKillRequestRpc = "CreatureManager_RequestReapingDirectKill";
@@ -150,8 +175,6 @@ internal static class CreatureModifierManager
     private const string KnockbackCooldownRpc = "CreatureManager_CommitKnockbackCooldown";
     private const string BlamerKarmaRequestRpc = "CreatureManager_BlamerKarmaRequest";
     private const string BlamerKarmaResponseRpc = "CreatureManager_BlamerKarmaResponse";
-    private const string DeathwardTriggerEffectPrefab = "fx_StaffShield_Break";
-    private const string ReapingTriggerEffectPrefab = "fx_tentaroot_death";
     private const float ArmoredDefaultPower = 0.35f;
     private const float EnragedDefaultPower = 0.15f;
     private const float DeathwardDefaultPower = 0.2f;
@@ -160,7 +183,7 @@ internal static class CreatureModifierManager
     private const float SwiftDefaultPower = 0.25f;
     private const float RegeneratingDefaultPower = 0.003f;
     private const float RegeneratingDefaultHealthPerSecondCap = 20f;
-    private const float VampiricDefaultPower = 0.3f;
+    private const float VampiricDefaultPower = 1f;
     private const float ElementalDefaultPower = 0.25f;
     private const float FireDefaultPower = 0.2f;
     private const float FrostDefaultPower = 0.1f;
@@ -175,13 +198,15 @@ internal static class CreatureModifierManager
     private const float WitheredDefaultPower = 0.5f;
     private const float ReflectionDefaultPower = 0.2f;
     private const float ReflectionDefaultProcChance = 0.5f;
+    internal const int ReflectionDefaultDamageCap = 25;
     private const float VortexDefaultPower = 0.5f;
     private const float CripplingDefaultPower = 0.5f;
     private const float DisruptiveDefaultPower = 0.5f;
+    private const float DisruptiveDefaultEitrPower = 1f;
     private const float AdrenalineDrainDefaultPower = 0.5f;
     private const float AdrenalineDrainDefaultGainReduction = 0.5f;
-    private const float AdrenalineDrainDefaultDuration = 5f;
-    private const float CorrosiveDefaultPower = 0.5f;
+    internal const float CorrosiveDefaultPower = 0.5f;
+    internal const float DefaultCorrosionPerSecond = 0.01f;
     private const float AdaptiveDefaultPower = 0.35f;
     private const float UnflinchingDefaultPower = 1f;
     private const float ChameleonDefaultInterval = 10f;
@@ -197,7 +222,7 @@ internal static class CreatureModifierManager
     private const float BlinkFixedProcChance = 1f;
     private const float BlinkDefaultCooldown = 6f;
     private const float BlinkDefaultMaxRange = 16f;
-    private const string BlinkDefaultStartEffect = "fx_Adrenaline1";
+    private const float KnockbackMinimumDamage = 1f;
     private const float KnockbackDefaultPower = 150f;
     private const float KnockbackDefaultCooldown = 5f;
     private const float BlamerDefaultKarmaPerSecond = 1f;
@@ -242,31 +267,34 @@ internal static class CreatureModifierManager
     private const float RuntimeModifierReprobeInterval = 1f;
     private const float ModifierHotPathValidationInterval = 1f;
     private const float HudModifierRefreshInterval = 0.25f;
-    private const float PlayerDebuffDefaultProcChance = 0.5f;
-    private const float PlayerDebuffDuration = 5f;
-    private const float ControlDebuffDuration = 3f;
+    private const float DefaultAfflictionProcChance = 0.5f;
+    internal const float DisorientingDefaultDuration = 2f;
+    internal const float BlindingDefaultDuration = 3f;
+    internal const float CripplingDefaultDuration = 4f;
+    internal const float CorrosiveDefaultDuration = 5f;
+    internal const float DisruptiveDefaultDuration = 6f;
+    internal const float ExposedDefaultDuration = 7f;
+    internal const float AdrenalineDrainDefaultDuration = 8f;
+    internal const float WeakenedDefaultDuration = 9f;
+    internal const float WitheredDefaultDuration = 10f;
     private const float AdaptiveDuration = 5f;
-    private const float EffectPlaybackRange = 100f;
     private const float VortexEffectRequestValidationRange = 64f;
-    private const int MaxActiveModifiers = 4;
-    private const int ModifierIconSize = 17;
-    private const float BlamerActiveIconScale = 2f;
+    internal const int MaxActiveModifiers = 8;
+    private const int ModifierIconSize = CreatureHudLayout.RegularEffectSize;
+    private const float BlamerActiveIconSize = 32f;
     private const float BlamerActiveIconGap = 2f;
-    private const float IconSpacing = 1f;
     private const float LevelContentWidth = 104f;
     private const float LevelContentHeight = 20f;
-    private const int StarIconSize = 17;
+    private const int StarIconSize = CreatureHudLayout.RegularStarSize;
     private const int StarLayerBaseSize = 16;
     private const float StarNumberBaseFontSize = 15f;
     private const float StarNumberBaseWidth = 20f;
-    private const float HudEdgeOpticalBleedRatio = 0.125f;
     private const float StarLayerTolerance = 5f;
     private const float LevelContentBelowHealthGap = 2f;
     private const float ResistanceTextGap = 2f;
     private const float ResistanceLineHeight = 14f;
     private const float ResistanceTextMinWidth = 150f;
     private const float BossContentWidth = 220f;
-    private const float BossContentBelowHealthGap = 2f;
     private const int ModifierStateSnapshotVersion = 2;
     private const int MaximumModifierStateSnapshotBytes = 64 * 1024;
     private static readonly string[] SneakMethodNames = { "IsCrouching", "IsCrouch", "IsSneaking", "InSneak", "IsStealth" };
@@ -276,8 +304,25 @@ internal static class CreatureModifierManager
     {
         AppliedKey,
         Mask64Key,
+        OverwhelmingKey,
+        DefiantKey,
+        BlindingRangeKey,
+        BlindingChanceKey,
+        BlindingDurationKey,
         ArmoredReductionKey,
         EnragedBonusKey,
+        CreatureSoulbound.RadiusKey,
+        CreatureSoulbound.LimitKey,
+        CreatureSoulbound.CooldownKey,
+        VoidcallerCooldownKey,
+        VoidcallerDelayKey,
+        VoidcallerRadiusKey,
+        VoidcallerHeightKey,
+        NecromancerChannelKey,
+        NecromancerMaxRaisesKey,
+        DisorientingChanceKey,
+        DisorientingDurationKey,
+        HomingStrongChanceKey,
         DeathwardHealthKey,
         DeathwardCooldownKey,
         DeathwardMaxActivationsKey,
@@ -322,6 +367,7 @@ internal static class CreatureModifierManager
         AdrenalineDrainDurationKey,
         CorrosiveChanceKey,
         CorrosivePowerKey,
+        CorrosionPerSecondKey,
         CorrosiveDurationKey,
         // Old snapshots can still contain these inert values; they no longer drive an effect.
         "CreatureManager_ToxicDeathPower",
@@ -366,44 +412,66 @@ internal static class CreatureModifierManager
         AdaptiveTypeKey,
         AdaptiveUntilKey
     }.Select(static key => key.GetStableHashCode()).ToHashSet();
+    // Share the trigger check across models without keeping unloaded, mod-created controllers alive.
+    private static ConditionalWeakTable<RuntimeAnimatorController, StrongBox<bool>> StaggerByController = new();
+
     private static readonly Dictionary<string, Sprite> ModifierIconSprites = new(StringComparer.Ordinal);
     private static Sprite? FallbackStarSprite;
     private static readonly ModifierSpec[] ModifierSpecs =
     {
-        new(ModifierGroup.Offense, "enraged", "Enraged", ModifierMask.Enraged, EnragedBonusKey, EnragedDefaultPower, power => $"Increases outgoing damage by {FormatPercent(power)}."),
-        new(ModifierGroup.Offense, "fire", "Fire", ModifierMask.Fire, FirePowerKey, FireDefaultPower, power => $"Adds fire damage equal to {FormatPercent(power)} of the original hit damage."),
-        new(ModifierGroup.Offense, "frost", "Frost", ModifierMask.Frost, FrostPowerKey, FrostDefaultPower, power => $"Adds frost damage equal to {FormatPercent(power)} of the original hit damage."),
-        new(ModifierGroup.Offense, "lightning", "Lightning", ModifierMask.Lightning, LightningPowerKey, LightningDefaultPower, power => $"Adds lightning damage equal to {FormatPercent(power)} of the original hit damage."),
+        new(ModifierGroup.Offense, "enraged", "Enraged", ModifierMask.Enraged, EnragedBonusKey, EnragedDefaultPower, power => $"Increases blunt, slash and pierce damage by {FormatPercent(power)} after elemental conversion."),
+        new(ModifierGroup.Offense, "overwhelming", "Overwhelming", ModifierMask.Overwhelming, OverwhelmingKey, OverwhelmingDefault,
+            power => $"Deals up to {FormatPercent(power)} more damage in proportion to missing health."),
+        new(ModifierGroup.Offense, "fire", "Fire", ModifierMask.Fire, FirePowerKey, FireDefaultPower, power => $"Converts 50% of physical and elemental damage (25% for poison and spirit) to fire before resistances. Adds {FormatPercent(power)} of the original damage as fire, counting poison and spirit at half value."),
+        new(ModifierGroup.Offense, "frost", "Frost", ModifierMask.Frost, FrostPowerKey, FrostDefaultPower, power => $"Converts 50% of physical and elemental damage (25% for poison and spirit) to frost before resistances. Adds {FormatPercent(power)} of the original damage as frost, counting poison and spirit at half value."),
+        new(ModifierGroup.Offense, "lightning", "Lightning", ModifierMask.Lightning, LightningPowerKey, LightningDefaultPower, power => $"Converts 50% of physical and elemental damage (25% for poison and spirit) to lightning before resistances. Adds {FormatPercent(power)} of the original damage as lightning, counting poison and spirit at half value."),
         new(ModifierGroup.Offense, "spirit", "Spirit", ModifierMask.Spirit, SpiritPowerKey, ElementalDefaultPower, power => $"Adds spirit damage equal to {FormatPercent(power)} of the original hit damage. Against players, a damaging hit adds that amount to vanilla Spirit damage-over-time; its ticks bypass resistance and armor."),
         new(ModifierGroup.Offense, "armorPiercing", "Armor Piercing", ModifierMask.ArmorPiercing, ArmorPiercingPowerKey, ArmorPiercingDefaultPower, power => $"Against players, ignores {FormatPercent(power)} of body armor for that hit."),
         new(ModifierGroup.Offense, "staggering", "Staggering", ModifierMask.Staggering, StaggeringPowerKey, StaggeringDefaultPower, power => $"Increases outgoing normal-hit and block-stagger buildup by {FormatPercent(power)}."),
         new(ModifierGroup.Offense, "undodgeable", "Undodgeable", ModifierMask.Undodgeable, UndodgeableDamageReductionKey, UndodgeableDefaultDamageReduction, power => $"Attacks against players ignore dodge invulnerability but deal {FormatPercent(power)} less damage. Blocking and parrying remain available.", ClampUndodgeableDamageReduction),
+        new(ModifierGroup.Offense, "attackSpeed", "Attack Speed", ModifierMask.AttackSpeed, AttackSpeedPowerKey, AttackSpeedDefaultPower, power => $"Increases attack animation speed by {FormatPercent(power)} and shortens both weapon and creature AI attack intervals to {FormatPercent(1f / Mathf.Max(1f, 1f + power))} of normal."),
 
-        new(ModifierGroup.Defense, "armored", "Armored", ModifierMask.Armored, ArmoredReductionKey, ArmoredDefaultPower, power => $"Reduces incoming damage by {FormatPercent(power)}."),
+        new(ModifierGroup.Defense, "armored", "Armored", ModifierMask.Armored, ArmoredReductionKey, ArmoredDefaultPower, power => $"Reduces incoming blunt, slash, pierce, chop and pickaxe damage by {FormatPercent(power)}."),
+        new(ModifierGroup.Defense, "defiant", "Defiant", ModifierMask.Defiant, DefiantKey, DefiantDefault,
+            power => $"Takes up to {FormatPercent(power)} less damage in proportion to missing health.",
+            power => Mathf.Clamp(power ?? DefiantDefault, 0f, 0.9f)),
         new(ModifierGroup.Defense, "deathward", "Deathward", ModifierMask.Deathward, DeathwardHealthKey, DeathwardDefaultPower, power => DescribeDeathward(power, DeathwardDefaultCooldown, DeathwardDefaultMaxActivations), ClampDeathwardHealth),
         new(ModifierGroup.Defense, "regenerating", "Regenerating", ModifierMask.Regenerating, RegeneratingPowerKey, RegeneratingDefaultPower, power => DescribeRegenerating(power, RegeneratingDefaultHealthPerSecondCap)),
-        new(ModifierGroup.Defense, "reflection", "Reflection", ModifierMask.Reflection, ReflectionPowerKey, ReflectionDefaultPower, power => DescribeReflection(power, ReflectionDefaultProcChance), procChanceKey: ReflectionChanceKey),
+        new(ModifierGroup.Defense, "reflection", "Reflection", ModifierMask.Reflection, ReflectionPowerKey, ReflectionDefaultPower, power => DescribeReflection(power, ReflectionDefaultProcChance)),
         new(ModifierGroup.Defense, "vortex", "Vortex", ModifierMask.Vortex, VortexPowerKey, VortexDefaultPower, power => $"On projectile hits, {FormatPercent(power)} proc chance to ignore all damage, push, stagger, and status effects."),
-        new(ModifierGroup.Defense, "adaptive", "Adaptive", ModifierMask.Adaptive, AdaptivePowerKey, AdaptiveDefaultPower, power => $"Remembers one hit's dominant damage type for {FormatSeconds(AdaptiveDuration)} without changing it. Matching damage is reduced by {FormatPercent(power)} until the memory expires."),
+        new(ModifierGroup.Defense, "adaptive", "Adaptive", ModifierMask.Adaptive, AdaptivePowerKey, AdaptiveDefaultPower, power => $"Remembers the strongest element of the first elemental hit for {FormatSeconds(AdaptiveDuration)}. Reduces only that element by {FormatPercent(power)} on subsequent hits."),
         new(ModifierGroup.Defense, "unflinching", "Unflinching", ModifierMask.Unflinching, UnflinchingPowerKey, UnflinchingDefaultPower, _ => "Cannot be staggered by normal hits or perfect parries, preventing the vanilla double-damage stagger window."),
         new(ModifierGroup.Defense, "chameleon", "Chameleon", ModifierMask.Chameleon, ChameleonIntervalKey, ChameleonDefaultInterval, interval => DescribeChameleon(interval), ResolveChameleonInterval),
+        new(ModifierGroup.Defense, "soulbound", "Soulbound", ModifierMask.Soulbound, CreatureSoulbound.RadiusKey,
+            CreatureSoulbound.DefaultRadius, radius => DescribeSoulbound(radius, CreatureSoulbound.DefaultLimit, CreatureSoulbound.DefaultCooldown),
+            radius => radius ?? CreatureSoulbound.DefaultRadius),
 
-        new(ModifierGroup.Affliction, "exposed", "Exposed", ModifierMask.Exposed, ExposedPowerKey, ExposedDefaultPower, power => DescribePlayerAffliction("exposed", "make that player take", power, PlayerDebuffDefaultProcChance, PlayerDebuffDuration, PlayerDebuffDuration, "more damage"), procChanceKey: ExposedChanceKey),
-        new(ModifierGroup.Affliction, "weakened", "Weakened", ModifierMask.Weakened, WeakenedPowerKey, WeakenedDefaultPower, power => DescribePlayerAffliction("weakened", "make that player deal", power, PlayerDebuffDefaultProcChance, PlayerDebuffDuration, PlayerDebuffDuration, "less damage"), procChanceKey: WeakenedChanceKey),
-        new(ModifierGroup.Affliction, "withered", "Withered", ModifierMask.Withered, WitheredPowerKey, WitheredDefaultPower, power => DescribePlayerAffliction("withered", "reduce that player's healing received by", power, PlayerDebuffDefaultProcChance, PlayerDebuffDuration, PlayerDebuffDuration), procChanceKey: WitheredChanceKey),
-        new(ModifierGroup.Affliction, "crippling", "Crippling", ModifierMask.Crippling, CripplingPowerKey, CripplingDefaultPower, power => DescribeCrippling(power, CripplingDefaultPower, PlayerDebuffDefaultProcChance, ControlDebuffDuration), procChanceKey: CripplingChanceKey),
-        new(ModifierGroup.Affliction, "disruptive", "Disruptive", ModifierMask.Disruptive, DisruptivePowerKey, DisruptiveDefaultPower, power => DescribeDisruptive(power, DisruptiveDefaultPower, PlayerDebuffDefaultProcChance, ControlDebuffDuration), procChanceKey: DisruptiveChanceKey),
-        new(ModifierGroup.Affliction, "adrenalineDrain", "Adrenaline Drain", ModifierMask.AdrenalineDrain, AdrenalineDrainPowerKey, AdrenalineDrainDefaultPower, power => DescribeAdrenalineDrain(power, AdrenalineDrainDefaultGainReduction, PlayerDebuffDefaultProcChance, AdrenalineDrainDefaultDuration), procChanceKey: AdrenalineDrainChanceKey),
-        new(ModifierGroup.Affliction, "corrosive", "Corrosive", ModifierMask.Corrosive, CorrosivePowerKey, CorrosiveDefaultPower, power => DescribeCorrosive(power, PlayerDebuffDefaultProcChance, PlayerDebuffDuration), procChanceKey: CorrosiveChanceKey),
+        new(ModifierGroup.Affliction, "exposed", "Exposed", ModifierMask.Exposed, ExposedPowerKey, ExposedDefaultPower, power => DescribePlayerAffliction("exposed", "make the player take", power, DefaultAfflictionProcChance, null, ExposedDefaultDuration, "more damage"), procChanceKey: ExposedChanceKey),
+        new(ModifierGroup.Affliction, "weakened", "Weakened", ModifierMask.Weakened, WeakenedPowerKey, WeakenedDefaultPower, power => DescribePlayerAffliction("weakened", "make the player deal", power, DefaultAfflictionProcChance, null, WeakenedDefaultDuration, "less damage"), procChanceKey: WeakenedChanceKey),
+        new(ModifierGroup.Affliction, "withered", "Withered", ModifierMask.Withered, WitheredPowerKey, WitheredDefaultPower, power => DescribePlayerAffliction("withered", "reduce the player's healing received by", power, DefaultAfflictionProcChance, null, WitheredDefaultDuration), procChanceKey: WitheredChanceKey),
+        new(ModifierGroup.Affliction, "crippling", "Crippling", ModifierMask.Crippling, CripplingPowerKey, CripplingDefaultPower, power => DescribeCrippling(power, CripplingDefaultPower, DefaultAfflictionProcChance, CripplingDefaultDuration), procChanceKey: CripplingChanceKey),
+        new(ModifierGroup.Affliction, "disruptive", "Disruptive", ModifierMask.Disruptive, DisruptivePowerKey, DisruptiveDefaultPower, power => DescribeDisruptive(power, DisruptiveDefaultEitrPower, DefaultAfflictionProcChance, DisruptiveDefaultDuration), procChanceKey: DisruptiveChanceKey),
+        new(ModifierGroup.Affliction, "adrenalineDrain", "Adrenaline Drain", ModifierMask.AdrenalineDrain, AdrenalineDrainPowerKey, AdrenalineDrainDefaultPower, power => DescribeAdrenalineDrain(power, AdrenalineDrainDefaultGainReduction, DefaultAfflictionProcChance, AdrenalineDrainDefaultDuration), procChanceKey: AdrenalineDrainChanceKey),
+        new(ModifierGroup.Affliction, "corrosive", "Corrosive", ModifierMask.Corrosive, CorrosivePowerKey, CorrosiveDefaultPower, power => DescribeCorrosive(power, DefaultCorrosionPerSecond, DefaultAfflictionProcChance, CorrosiveDefaultDuration), procChanceKey: CorrosiveChanceKey),
+        new(ModifierGroup.Affliction, "disorienting", "Disorienting", ModifierMask.Disorienting, DisorientingChanceKey, DefaultAfflictionProcChance,
+            chance => DescribeDisorienting(chance, DisorientingDefaultDuration), procChanceKey: DisorientingChanceKey),
+        new(ModifierGroup.Affliction, "blinding", "Blinding", ModifierMask.Blinding, BlindingRangeKey, CreatureAfflictionStatus.DefaultSight,
+            range => DescribeBlinding(range, DefaultAfflictionProcChance, BlindingDefaultDuration),
+            range => Mathf.Clamp(range ?? CreatureAfflictionStatus.DefaultSight, 1f, 64f), procChanceKey: BlindingChanceKey),
         new(ModifierGroup.Affliction, "toxicAura", "Toxic Aura", ModifierMask.ToxicAura, ToxicAuraPowerKey, ToxicAuraDefaultPower, DescribeToxicAura),
 
         new(ModifierGroup.Special, "swift", "Swift", ModifierMask.Swift, SwiftPowerKey, SwiftDefaultPower, power => $"Increases movement speed, acceleration, and turning speed by {FormatPercent(power)}."),
-        new(ModifierGroup.Special, "attackSpeed", "Attack Speed", ModifierMask.AttackSpeed, AttackSpeedPowerKey, AttackSpeedDefaultPower, power => $"Increases attack animation speed by {FormatPercent(power)} and shortens both weapon and creature AI attack intervals to {FormatPercent(1f / Mathf.Max(1f, 1f + power))} of normal."),
-        new(ModifierGroup.Special, "vampiric", "Vampiric", ModifierMask.Vampiric, VampiricPowerKey, VampiricDefaultPower, power => $"Heals the creature for {FormatPercent(power)} of health removed by direct hits. Delayed damage-over-time is excluded."),
+        new(ModifierGroup.Special, "homing", "Homing", ModifierMask.Homing, HomingStrongChanceKey,
+            HomingDefaultStrongChance, DescribeHoming),
+        new(ModifierGroup.Special, "vampiric", "Vampiric", ModifierMask.Vampiric, VampiricPowerKey, VampiricDefaultPower, power => $"On hit, heals for {FormatPercent(power)} of direct HP loss plus fire and poison damage adjusted for the target’s resistances. Fully blocked hits and later damage ticks grant no healing."),
         new(ModifierGroup.Special, "reaping", "Reaping", ModifierMask.Reaping, ReapingPowerKey, ReapingDefaultPower, power => DescribeReaping(power, ReapingDefaultMaxHealthPerKill, ReapingDefaultDamagePerKill, ReapingDefaultScalePerKill)),
         new(ModifierGroup.Special, "blink", "Blink", ModifierMask.Blink, BlinkPowerKey, BlinkFixedProcChance, _ => DescribeBlink(BlinkDefaultCooldown, BlinkDefaultMaxRange)),
         new(ModifierGroup.Special, "omen", "Omen", ModifierMask.Omen, OmenPowerKey, OmenDefaultPower, power => $"If this creature dies within 60 seconds of player damage (1-second grace), it has a {FormatPercent(power)} chance to summon an Enforcer near the last player who damaged it. That player must be alive, connected and within 64m of the death. Tames and summons cannot trigger Omen."),
         new(ModifierGroup.Special, "juggernaut", "Juggernaut", ModifierMask.Knockback, KnockbackPowerKey, KnockbackDefaultPower, power => DescribeKnockback(power, KnockbackDefaultCooldown), ClampKnockbackPower),
+        new(ModifierGroup.Special, "voidcaller", "Voidcaller", ModifierMask.Voidcaller, VoidcallerCooldownKey, VoidcallerDefaultCooldown,
+            seconds => DescribeVoidcaller(seconds, VoidcallerDefaultDelay, VoidcallerDefaultRadius, VoidcallerDefaultHeight),
+            seconds => seconds ?? VoidcallerDefaultCooldown),
+        new(ModifierGroup.Special, "necromancer", "Necromancer", ModifierMask.Necromancer, NecromancerChannelKey, NecromancerDefaultChannelSeconds, seconds => DescribeNecromancer(seconds, NecromancerDefaultMaxRaises), ResolveNecromancerChannel),
         new(ModifierGroup.Special, "blamer", "Blamer", ModifierMask.Blamer, BlamerKarmaPerSecondKey, BlamerDefaultKarmaPerSecond, power => DescribeBlamer(power, BlamerDefaultMaxKarmaGain, BlamerDefaultFleeHealthRatio), ResolveBlamerKarmaPerSecond)
     };
     private static readonly ModifierGroup[] ModifierGroupOrder =
@@ -420,8 +488,12 @@ internal static class CreatureModifierManager
     private static readonly int CripplingStatusHash = CripplingStatusName.GetStableHashCode();
     private static readonly int DisruptiveStatusHash = DisruptiveStatusName.GetStableHashCode();
     private static readonly int AdrenalineDrainStatusHash = AdrenalineDrainStatusName.GetStableHashCode();
-    private static readonly int CorrosiveStatusHash = CorrosiveStatusName.GetStableHashCode();
+    internal static readonly int CorrosiveStatusHash = CorrosiveStatusName.GetStableHashCode();
     private static readonly Dictionary<int, PlayerDebuffPowers> ActivePlayerDebuffs = new();
+    // Only the hit player's client owns these timers. Removing an SE must not reset its cooldown.
+    private const ModifierMask OnHitAfflictions = ModifierMask.Exposed | ModifierMask.Weakened | ModifierMask.Withered |
+        ModifierMask.Crippling | ModifierMask.Disruptive | ModifierMask.AdrenalineDrain | ModifierMask.Corrosive |
+        ModifierMask.Disorienting | ModifierMask.Blinding;
     private static readonly Dictionary<int, PlayerRuntimeDebuffs> ActivePlayerRuntimeDebuffs = new();
     private static readonly HashSet<int> PlayerControlDebuffWakeIds = new();
     private static readonly Dictionary<int, float> NextInactivePlayerDebuffProbeTimes = new();
@@ -430,7 +502,6 @@ internal static class CreatureModifierManager
     private static readonly Dictionary<int, float> RuntimeModifierReprobeTimes = new();
     private static readonly Dictionary<int, float> PendingReapingHealthBonusRatios = new();
     private static readonly Dictionary<HitData, float> PendingPlayerSpiritDamage = new();
-    private static readonly Dictionary<HitData, VampiricDamageContext> PendingVampiricDamage = new();
     private static readonly Dictionary<HitData, ReflectionDamageContext> PendingReflectionDamage = new();
     private static readonly HashSet<HitData> FinalDeathwardConsumedHits = new();
     private static readonly Dictionary<HitData, bool> PendingVortexProjectileDecisions = new();
@@ -460,10 +531,6 @@ internal static class CreatureModifierManager
     private static readonly Stack<BlinkAttackAiOverrideState> BlinkAttackAiOverridePool = new();
     private static readonly FieldInfo? HitRangedField = typeof(HitData).GetField("m_ranged", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
     private static readonly EffectList SuppressedProjectileHitEffects = new();
-    private static readonly string[] VortexHitEffectPrefabNames = { "fx_StaffShield_Hit" };
-    private static readonly string[] ReflectionEffectPrefabNames = { "fx_ShieldCharge_5", "sfx_metal_shield_blocked_overlay" };
-    private static readonly HashSet<string> MissingDeathwardEffectPrefabs = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly HashSet<string> MissingReapingEffectPrefabs = new(StringComparer.OrdinalIgnoreCase);
     private static ZRoutedRpc? RegisteredRoutedRpc;
     private static FieldInfo? CachedMonsterAiTargetField;
     private static bool MonsterAiTargetLookupDone;
@@ -621,7 +688,15 @@ internal static class CreatureModifierManager
         Corrosive = 1L << 28,
         Undodgeable = 1L << 29,
         Chameleon = 1L << 30,
-        Blamer = 1L << 31
+        Blamer = 1L << 31,
+        Homing = 1L << 32,
+        Necromancer = 1L << 33,
+        Disorienting = 1L << 34,
+        Voidcaller = 1L << 35,
+        Soulbound = 1L << 36,
+        Overwhelming = 1L << 37,
+        Defiant = 1L << 38,
+        Blinding = 1L << 39
     }
 
     private enum ModifierGroup
@@ -654,7 +729,6 @@ internal static class CreatureModifierManager
         internal float CripplingJump;
         internal float Disruptive;
         internal float DisruptiveEitr;
-        internal float Corrosive;
     }
 
     internal sealed class VortexProjectileImpactContext
@@ -720,11 +794,6 @@ internal static class CreatureModifierManager
         internal float AppliedRunSpeed;
         internal float AppliedJumpForce;
         internal float AppliedJumpForceForward;
-        internal float LastStamina = -1f;
-        internal float LastEitr = -1f;
-        internal readonly Dictionary<ItemDrop.ItemData, float> DurabilitySnapshots = new();
-        internal readonly List<ItemDrop.ItemData> CurrentDurabilityItems = new();
-        internal readonly List<ItemDrop.ItemData> RemovedDurabilityItems = new();
     }
 
     private sealed class PassiveModifierSchedule
@@ -733,6 +802,7 @@ internal static class CreatureModifierManager
         internal float NextChameleon;
         internal float NextBlamer;
         internal float NextToxicAura;
+        internal float NextVoidcaller;
     }
 
     private enum BlamerKarmaAddResult
@@ -890,6 +960,7 @@ internal static class CreatureModifierManager
         internal float NextRefreshTime;
         internal bool Result;
         internal ModifierMask Visible;
+        internal bool HideDeathward;
         internal float ArmoredReduction;
         internal float EnragedBonus;
         internal bool BlamerActive;
@@ -904,6 +975,8 @@ internal static class CreatureModifierManager
         internal int Enraged;
         internal CreatureManagerPlugin.ModifierIconLayout Layout;
         internal readonly Image?[] Slots = new Image?[MaxActiveModifiers];
+        internal Image? DeathwardIcon;
+        internal bool HideDeathward;
 
         internal bool Matches(
             ModifierMask visible,
@@ -925,6 +998,8 @@ internal static class CreatureModifierManager
             Armored = armored;
             Enraged = enraged;
             Layout = layout;
+            HideDeathward = false;
+            DeathwardIcon = null;
         }
     }
 
@@ -934,6 +1009,17 @@ internal static class CreatureModifierManager
         internal bool VisibilityInitialized;
         internal bool Visible;
     }
+
+    private sealed class HudDecorationState
+    {
+        internal readonly CreatureHudIconGrid Grid = new();
+        internal readonly List<RectTransform> Stars = new();
+        internal int LastStars = -1, LastColumns, LastPitch;
+        internal RectTransform? StarGroup, Sources;
+        internal TextMeshProUGUI? Number;
+    }
+
+    private static ConditionalWeakTable<RectTransform, HudDecorationState> HudDecorations = new();
 
     private sealed class HudContentState
     {
@@ -1046,6 +1132,15 @@ internal static class CreatureModifierManager
         internal float ArmorPiercing;
         internal float ResolvedDelayedDamage;
         internal bool DelayedDamageCaptured;
+        internal bool StaggerSuppressed;
+        internal Character? ParryImmuneAttacker;
+        internal Character? VampiricAttacker;
+        internal float VampiricPower;
+        internal float FireBeforeBlock;
+        internal float PoisonBeforeBlock;
+        internal float FireBeforeResistance;
+        internal float PoisonBeforeResistance;
+        internal float VampiricElementalDamage;
     }
 
     internal struct DelayedDamageTickContext
@@ -1189,12 +1284,14 @@ internal static class CreatureModifierManager
         internal DirectDamageState(
             Character? vampiricAttacker,
             float vampiricPower,
+            float vampiricElementalDamage,
             Character? reflectionAttacker,
             float reflectionPower,
             float healthBefore)
         {
             VampiricAttacker = vampiricAttacker;
             VampiricPower = vampiricPower;
+            VampiricElementalDamage = vampiricElementalDamage;
             ReflectionAttacker = reflectionAttacker;
             ReflectionPower = reflectionPower;
             HealthBefore = healthBefore;
@@ -1202,6 +1299,7 @@ internal static class CreatureModifierManager
 
         internal Character? VampiricAttacker { get; }
         internal float VampiricPower { get; }
+        internal float VampiricElementalDamage { get; }
         internal Character? ReflectionAttacker { get; }
         internal float ReflectionPower { get; }
         internal float HealthBefore { get; }
@@ -1222,20 +1320,6 @@ internal static class CreatureModifierManager
         internal DirectDamageState DirectDamage { get; }
         internal bool EligibleAtEntry { get; }
         internal float HealthBefore { get; }
-    }
-
-    private readonly struct VampiricDamageContext
-    {
-        internal VampiricDamageContext(Character attacker, Character target, float power)
-        {
-            Attacker = attacker;
-            Target = target;
-            Power = power;
-        }
-
-        internal Character Attacker { get; }
-        internal Character Target { get; }
-        internal float Power { get; }
     }
 
     private readonly struct ReflectionDamageContext
@@ -1349,7 +1433,7 @@ internal static class CreatureModifierManager
         }
     }
 
-    private enum AdaptiveDamageType
+    internal enum AdaptiveDamageType
     {
         None = 0,
         Physical = 1,
@@ -1363,71 +1447,6 @@ internal static class CreatureModifierManager
         Pierce = 9,
         Chop = 10,
         Pickaxe = 11
-    }
-
-    private readonly struct DamageSnapshot
-    {
-        private readonly float Damage;
-        private readonly float Blunt;
-        private readonly float Slash;
-        private readonly float Pierce;
-        private readonly float Chop;
-        private readonly float Pickaxe;
-        private readonly float Fire;
-        private readonly float Frost;
-        private readonly float Lightning;
-        private readonly float Poison;
-        private readonly float Spirit;
-
-        private DamageSnapshot(HitData.DamageTypes damage)
-        {
-            Damage = damage.m_damage;
-            Blunt = damage.m_blunt;
-            Slash = damage.m_slash;
-            Pierce = damage.m_pierce;
-            Chop = damage.m_chop;
-            Pickaxe = damage.m_pickaxe;
-            Fire = damage.m_fire;
-            Frost = damage.m_frost;
-            Lightning = damage.m_lightning;
-            Poison = damage.m_poison;
-            Spirit = damage.m_spirit;
-        }
-
-        internal float Total => Damage + Blunt + Slash + Pierce + Chop + Pickaxe + Fire + Frost + Lightning + Poison + Spirit;
-        internal float Physical => Damage + Blunt + Slash + Pierce + Chop + Pickaxe;
-
-        internal static DamageSnapshot From(HitData.DamageTypes damage)
-        {
-            return new DamageSnapshot(damage);
-        }
-
-        internal AdaptiveDamageType DominantType()
-        {
-            AdaptiveDamageType type = AdaptiveDamageType.None;
-            float value = 0f;
-            Consider(Damage, AdaptiveDamageType.Physical, ref value, ref type);
-            Consider(Blunt, AdaptiveDamageType.Blunt, ref value, ref type);
-            Consider(Slash, AdaptiveDamageType.Slash, ref value, ref type);
-            Consider(Pierce, AdaptiveDamageType.Pierce, ref value, ref type);
-            Consider(Chop, AdaptiveDamageType.Chop, ref value, ref type);
-            Consider(Pickaxe, AdaptiveDamageType.Pickaxe, ref value, ref type);
-            Consider(Fire, AdaptiveDamageType.Fire, ref value, ref type);
-            Consider(Frost, AdaptiveDamageType.Frost, ref value, ref type);
-            Consider(Lightning, AdaptiveDamageType.Lightning, ref value, ref type);
-            Consider(Poison, AdaptiveDamageType.Poison, ref value, ref type);
-            Consider(Spirit, AdaptiveDamageType.Spirit, ref value, ref type);
-            return type;
-        }
-
-        private static void Consider(float candidate, AdaptiveDamageType candidateType, ref float value, ref AdaptiveDamageType type)
-        {
-            if (candidate > value)
-            {
-                value = candidate;
-                type = candidateType;
-            }
-        }
     }
 
     internal static IReadOnlyList<string> GetKnownModifierKeys()
@@ -1503,8 +1522,8 @@ internal static class CreatureModifierManager
 
         return spec.Group switch
         {
-            ModifierGroup.Offense => CreatureLocalization.Localize("cm_group_offense", "Offense: Enraged to Undodgeable"),
-            ModifierGroup.Defense => CreatureLocalization.Localize("cm_group_defense", "Defense: Armored to Chameleon"),
+            ModifierGroup.Offense => CreatureLocalization.Localize("cm_group_offense", "Offense: Enraged to Attack Speed"),
+            ModifierGroup.Defense => CreatureLocalization.Localize("cm_group_defense", "Defense: Armored to Soulbound"),
             ModifierGroup.Affliction => CreatureLocalization.Localize("cm_group_affliction", "Affliction: Exposed to Toxic Aura"),
             ModifierGroup.Special => CreatureLocalization.Localize("cm_group_special", "Special: Swift to Blamer"),
             _ => string.Empty
@@ -1526,29 +1545,34 @@ internal static class CreatureModifierManager
         float power = spec.ResolvePower(definition.Power);
         return spec.Mask switch
         {
-            ModifierMask.Exposed => DescribePlayerAffliction("exposed", "make that player take", power, definition.ProcChance, definition.Duration, PlayerDebuffDuration, "more damage"),
-            ModifierMask.Weakened => DescribePlayerAffliction("weakened", "make that player deal", power, definition.ProcChance, definition.Duration, PlayerDebuffDuration, "less damage"),
-            ModifierMask.Withered => DescribePlayerAffliction("withered", "reduce that player's healing received by", power, definition.ProcChance, definition.Duration, PlayerDebuffDuration),
+            ModifierMask.Exposed => DescribePlayerAffliction("exposed", "make the player take", power, definition.ProcChance, definition.Duration, ExposedDefaultDuration, "more damage"),
+            ModifierMask.Weakened => DescribePlayerAffliction("weakened", "make the player deal", power, definition.ProcChance, definition.Duration, WeakenedDefaultDuration, "less damage"),
+            ModifierMask.Withered => DescribePlayerAffliction("withered", "reduce the player's healing received by", power, definition.ProcChance, definition.Duration, WitheredDefaultDuration),
             ModifierMask.Crippling => DescribeCrippling(
                 power,
                 Mathf.Clamp01(definition.SecondaryPower ?? CripplingDefaultPower),
-                ResolvePlayerDebuffProcChance(definition.ProcChance),
-                ResolvePlayerDebuffDuration(definition.Duration, ControlDebuffDuration)),
+                ResolveAfflictionProcChance(definition.ProcChance),
+                ResolvePlayerDebuffDuration(definition.Duration, CripplingDefaultDuration)),
             ModifierMask.Disruptive => DescribeDisruptive(
                 power,
-                Mathf.Clamp01(definition.SecondaryPower ?? DisruptiveDefaultPower),
-                ResolvePlayerDebuffProcChance(definition.ProcChance),
-                ResolvePlayerDebuffDuration(definition.Duration, ControlDebuffDuration)),
-            ModifierMask.Reflection => DescribeReflection(power, ResolvePlayerDebuffProcChance(definition.ProcChance, ReflectionDefaultProcChance)),
+                Mathf.Clamp01(definition.SecondaryPower ?? DisruptiveDefaultEitrPower),
+                ResolveAfflictionProcChance(definition.ProcChance),
+                ResolvePlayerDebuffDuration(definition.Duration, DisruptiveDefaultDuration)),
+            ModifierMask.Reflection => DescribeReflection(power, Mathf.Clamp01(definition.ProcChance ?? ReflectionDefaultProcChance),
+                definition.ReflectionDamageCap ?? ReflectionDefaultDamageCap),
             ModifierMask.AdrenalineDrain => DescribeAdrenalineDrain(
                 power,
                 Mathf.Clamp01(definition.SecondaryPower ?? AdrenalineDrainDefaultGainReduction),
-                ResolvePlayerDebuffProcChance(definition.ProcChance),
+                ResolveAfflictionProcChance(definition.ProcChance),
                 ResolvePlayerDebuffDuration(definition.Duration, AdrenalineDrainDefaultDuration)),
             ModifierMask.Corrosive => DescribeCorrosive(
                 power,
-                ResolvePlayerDebuffProcChance(definition.ProcChance),
-                ResolvePlayerDebuffDuration(definition.Duration, PlayerDebuffDuration)),
+                Mathf.Clamp01(definition.SecondaryPower ?? DefaultCorrosionPerSecond),
+                ResolveAfflictionProcChance(definition.ProcChance),
+                ResolvePlayerDebuffDuration(definition.Duration, CorrosiveDefaultDuration)),
+            ModifierMask.Blinding => DescribeBlinding(power, ResolveAfflictionProcChance(definition.ProcChance),
+                ResolvePlayerDebuffDuration(definition.Duration, BlindingDefaultDuration)),
+            ModifierMask.Disorienting => DescribeDisorienting(ResolveAfflictionProcChance(definition.ProcChance), ResolvePlayerDebuffDuration(definition.Duration, DisorientingDefaultDuration)),
             ModifierMask.ToxicAura => DescribeToxicAura(power),
             ModifierMask.Regenerating => DescribeRegenerating(
                 power,
@@ -1559,6 +1583,11 @@ internal static class CreatureModifierManager
                 power,
                 ResolveBlamerMaxKarmaGain(definition.MaxKarmaGain),
                 ResolveBlamerFleeHealthRatio(definition.FleeHealthRatio)),
+            ModifierMask.Soulbound => DescribeSoulbound(power, definition.MaxActivations ?? CreatureSoulbound.DefaultLimit,
+                definition.Cooldown ?? CreatureSoulbound.DefaultCooldown),
+            ModifierMask.Voidcaller => DescribeVoidcaller(power, definition.Duration ?? VoidcallerDefaultDelay,
+                definition.Radius ?? VoidcallerDefaultRadius, definition.MaxRange ?? VoidcallerDefaultHeight),
+            ModifierMask.Necromancer => DescribeNecromancer(power, definition.MaxActivations ?? NecromancerDefaultMaxRaises),
             ModifierMask.Deathward => DescribeDeathward(power, ResolveDeathwardCooldown(definition.Cooldown), ResolveDeathwardMaxActivations(definition.MaxActivations)),
             ModifierMask.Reaping => DescribeReaping(
                 power,
@@ -1574,6 +1603,8 @@ internal static class CreatureModifierManager
         string fallback = spec.Describe(power);
         return spec.Mask switch
         {
+            ModifierMask.Overwhelming => LocalizeModifierDescription("overwhelming", fallback, ("power", FormatPercent(power))),
+            ModifierMask.Defiant => LocalizeModifierDescription("defiant", fallback, ("power", FormatPercent(power))),
             ModifierMask.Enraged => LocalizeModifierDescription("enraged", fallback, ("power", FormatPercent(power))),
             ModifierMask.Fire => LocalizeModifierDescription("fire", fallback, ("power", FormatPercent(power))),
             ModifierMask.Frost => LocalizeModifierDescription("frost", fallback, ("power", FormatPercent(power))),
@@ -1641,10 +1672,10 @@ internal static class CreatureModifierManager
         float fallbackDuration,
         string suffix = "")
     {
-        float procChance = ResolvePlayerDebuffProcChance(configuredProcChance);
+        float procChance = ResolveAfflictionProcChance(configuredProcChance);
         float duration = ResolvePlayerDebuffDuration(configuredDuration, fallbackDuration);
         string effect = suffix.Length == 0 ? $"{FormatPercent(power)}" : $"{FormatPercent(power)} {suffix}";
-        string fallback = $"On damaging a player, has a {FormatPercent(procChance)} chance to {action} {effect} for {FormatSeconds(duration)}.";
+        string fallback = $"Each damaging hit has a {FormatPercent(procChance)} chance to {action} {effect} for {FormatSeconds(duration)}.";
         return LocalizeModifierDescription(
             modifierId,
             fallback,
@@ -1655,7 +1686,7 @@ internal static class CreatureModifierManager
 
     private static string DescribeCrippling(float movement, float jump, float procChance, float duration)
     {
-        string fallback = $"On damaging a player, has a {FormatPercent(procChance)} chance to reduce movement by {FormatPercent(movement)} and jump force by {FormatPercent(jump)} for {FormatSeconds(duration)}.";
+        string fallback = $"Each damaging hit has a {FormatPercent(procChance)} chance to reduce a player's movement by {FormatPercent(movement)} and jump force by {FormatPercent(jump)} for {FormatSeconds(duration)}.";
         return LocalizeModifierDescription(
             "crippling",
             fallback,
@@ -1667,7 +1698,7 @@ internal static class CreatureModifierManager
 
     private static string DescribeDisruptive(float stamina, float eitr, float procChance, float duration)
     {
-        string fallback = $"On damaging a player, has a {FormatPercent(procChance)} chance to reduce stamina recovery by {FormatPercent(stamina)} and eitr recovery by {FormatPercent(eitr)} for {FormatSeconds(duration)}.";
+        string fallback = $"Each damaging hit has a {FormatPercent(procChance)} chance to increase a player's stamina costs by {FormatPercent(stamina)} and eitr costs by {FormatPercent(eitr)} for {FormatSeconds(duration)}.";
         return LocalizeModifierDescription(
             "disruptive",
             fallback,
@@ -1677,7 +1708,7 @@ internal static class CreatureModifierManager
             ("duration", FormatSeconds(duration)));
     }
 
-    private static string DescribeReflection(float power, float procChance)
+    private static string DescribeReflection(float power, float procChance, int cap = ReflectionDefaultDamageCap)
     {
         string fallback = $"On direct melee hits, has a {FormatPercent(procChance)} chance to remove health from the hostile attacker equal to {FormatPercent(power)} of the creature's actual health loss. The reflected health loss bypasses defense and resistance.";
         string description = LocalizeModifierDescription(
@@ -1685,7 +1716,6 @@ internal static class CreatureModifierManager
             fallback,
             ("chance", FormatPercent(procChance)),
             ("power", FormatPercent(power)));
-        int cap = GetReflectionDamageCap();
         if (cap == 0)
         {
             return description;
@@ -1698,20 +1728,14 @@ internal static class CreatureModifierManager
         return $"{description} {capDescription}";
     }
 
-    private static int GetReflectionDamageCap()
+    private static float LimitReflectionDamage(float amount, int cap)
     {
-        return Math.Max(0, CreatureManagerPlugin.ReflectionDamageCap?.Value ?? 25);
-    }
-
-    private static float LimitReflectionDamage(float amount)
-    {
-        int cap = GetReflectionDamageCap();
         return cap == 0 ? amount : Mathf.Min(amount, cap);
     }
 
     private static string DescribeAdrenalineDrain(float power, float gainReduction, float procChance, float duration)
     {
-        string fallback = $"On damaging a player, has a {FormatPercent(procChance)} chance to remove {FormatPercent(power)} of current adrenaline and reduce adrenaline gained by {FormatPercent(gainReduction)} for {FormatSeconds(duration)}.";
+        string fallback = $"Each damaging hit has a {FormatPercent(procChance)} chance to remove {FormatPercent(power)} of current adrenaline and reduce adrenaline gained by {FormatPercent(gainReduction)} for {FormatSeconds(duration)}.";
         return LocalizeModifierDescription(
             "adrenaline_drain",
             fallback,
@@ -1721,15 +1745,31 @@ internal static class CreatureModifierManager
             ("duration", FormatSeconds(duration)));
     }
 
-    private static string DescribeCorrosive(float power, float procChance, float duration)
+    private static string DescribeCorrosive(float power, float corrosionPerSecond, float procChance, float duration)
     {
-        string fallback = $"On damaging a player, has a {FormatPercent(procChance)} chance to increase durability loss for equipped helmet, chest, legs, cape, weapons, and shield by {FormatPercent(power)} for {FormatSeconds(duration)}.";
+        string fallback = $"Each damaging hit has a {FormatPercent(procChance)} chance to increase wear on all equipped gear by {FormatPercent(power)} for {FormatSeconds(duration)}. Each second, the equipped item with the lowest durability percentage loses an extra {FormatPercent(corrosionPerSecond)} of its maximum durability.";
         return LocalizeModifierDescription(
             "corrosive",
             fallback,
             ("chance", FormatPercent(procChance)),
             ("power", FormatPercent(power)),
+            ("corrosion", FormatPercent(corrosionPerSecond)),
             ("duration", FormatSeconds(duration)));
+    }
+
+    private static string DescribeBlinding(float range, float procChance, float duration)
+    {
+        string meters = range.ToString("0.##", CultureInfo.InvariantCulture);
+        return LocalizeModifierDescription("blinding",
+            $"Each damaging hit has a {FormatPercent(procChance)} chance to limit a player's sight to {meters}m for {FormatSeconds(duration)}.",
+            ("chance", FormatPercent(procChance)), ("range", meters), ("duration", FormatSeconds(duration)));
+    }
+
+    private static string DescribeDisorienting(float procChance, float duration)
+    {
+        string fallback = $"Each damaging hit has a {FormatPercent(procChance)} chance to reverse a player's manual movement for {FormatSeconds(duration)}.";
+        return LocalizeModifierDescription("disorienting", fallback,
+            ("chance", FormatPercent(procChance)), ("duration", FormatSeconds(duration)));
     }
 
     private static string DescribeToxicAura(float power)
@@ -1768,11 +1808,10 @@ internal static class CreatureModifierManager
         }
 
         int modifierGroupCount = Enum.GetValues(typeof(ModifierGroup)).Length;
-        if (ModifierGroupOrder.Length != MaxActiveModifiers ||
-            modifierGroupCount != MaxActiveModifiers)
+        if (modifierGroupCount != ModifierGroupOrder.Length)
         {
             errors.Add(
-                $"HUD slot count {MaxActiveModifiers}, modifier group count {modifierGroupCount}, and group order count {ModifierGroupOrder.Length} must match");
+                $"Modifier group count {modifierGroupCount} and group order count {ModifierGroupOrder.Length} must match");
         }
 
         HashSet<ModifierGroup> hudGroups = new();
@@ -1894,18 +1933,49 @@ internal static class CreatureModifierManager
             fallback,
             ("range", FormatMeters(maxRange)),
             ("cooldown", FormatSeconds(cooldown)));
-        float gracePeriod = ResolveBlinkAlertGracePeriod();
-        if (gracePeriod <= 0f)
-        {
-            return description;
-        }
-
         string graceDescription = CreatureLocalization.Format(
             "cm_modifier_blink_alert_grace",
             "Blink and its extended attack range are disabled for {duration} after becoming alerted.",
-            ("duration", FormatSeconds(gracePeriod)));
+            ("duration", FormatSeconds(BlinkAlertGraceSeconds)));
         return $"{description} {graceDescription}";
     }
+
+    private static string DescribeSoulbound(float radius, int limit, float cooldown)
+    {
+        string meters = radius.ToString("0.##", CultureInfo.InvariantCulture);
+        return LocalizeModifierDescription("soulbound",
+            $"On first alert, links to up to {limit} visible allies within {meters}m. Any thread prevents combat damage. When a slot opens, the creature can restore one link every {FormatSeconds(cooldown)} while alerted. Breaking the last thread restarts the cooldown.",
+            ("range", meters), ("limit", limit.ToString(CultureInfo.InvariantCulture)), ("cooldown", FormatSeconds(cooldown)));
+    }
+
+    private static string DescribeHoming(float strongChance)
+    {
+        string chance = FormatPercent(strongChance);
+        return LocalizeModifierDescription("homing",
+            $"Shots track the same player for up to 3 seconds. The first volley has a {chance} chance of strong tracking. Later volleys always use weak tracking and stop turning earlier.",
+            ("chance", chance));
+    }
+
+    private static string DescribeVoidcaller(float cooldown, float delay, float radius, float height)
+    {
+        string range = radius.ToString("0.##", CultureInfo.InvariantCulture);
+        string meters = height.ToString("0.##", CultureInfo.InvariantCulture);
+        return LocalizeModifierDescription("voidcaller",
+            $"While alerted, targets only visible hostile players who personally damaged it in the last 60 seconds. Marks the one farthest away horizontally. Gate range is 64m outdoors and up to 32m horizontally in dungeons. Stops moving and attacking to face the player for {FormatSeconds(delay)}. Stagger or knock back the caster to interrupt. The gate pulls the marked player if still within {range}m horizontally and 5m vertically, even in midair. You fall from {meters}m near the caster outdoors or arrive on the floor in dungeons. Cooldown: {FormatSeconds(cooldown)}.",
+            ("duration", FormatSeconds(delay)), ("radius", range), ("height", meters), ("cooldown", FormatSeconds(cooldown)));
+    }
+
+    private static string DescribeNecromancer(float channelSeconds, int limit)
+    {
+        string channel = FormatSeconds(channelSeconds);
+        string range = CreatureNecromancer.Radius.ToString(CultureInfo.InvariantCulture);
+        string fallback = $"Channels for {channel} to raise a fallen ally within {range}m. Can raise the same ally after each death, up to {limit} successful raises in total.";
+        return LocalizeModifierDescription("necromancer", fallback,
+            ("duration", channel), ("limit", limit.ToString(CultureInfo.InvariantCulture)), ("range", range));
+    }
+
+    private static float ResolveNecromancerChannel(float? value) =>
+        value is > 0f && !float.IsInfinity(value.Value) ? value.Value : NecromancerDefaultChannelSeconds;
 
     private static string DescribeDeathward(float healthRatio, float cooldown, int maxActivations)
     {
@@ -1921,7 +1991,7 @@ internal static class CreatureModifierManager
     private static string DescribeKnockback(float minimumPushForce, float cooldown)
     {
         string force = minimumPushForce.ToString("0.##", CultureInfo.InvariantCulture);
-        string fallback = $"On a damaging hit against a player, raises push force to at least {force}. A hit that reaches vanilla pushback starts a {FormatSeconds(cooldown)} cooldown. Attack hits cannot push this creature.";
+        string fallback = $"Raises push force against players to at least {force} if the hit has 1 or more damage before elemental conversion and defenses. Damage immunity does not prevent knockback. A hit that reaches vanilla pushback starts a {FormatSeconds(cooldown)} cooldown. Attack hits cannot push this creature.";
         return LocalizeModifierDescription(
             "juggernaut",
             fallback,
@@ -2085,7 +2155,6 @@ internal static class CreatureModifierManager
         ZRoutedRpc.instance.Register<ZPackage>(VortexHitEffectRequestRpc, RPC_VortexHitEffectRequest);
         ZRoutedRpc.instance.Register<ZPackage>(ReflectionEffectRpc, RPC_ReflectionEffect);
         ZRoutedRpc.instance.Register<ZPackage>(ReflectionDamageRequestRpc, RPC_ReflectionDamageRequest);
-        ZRoutedRpc.instance.Register<ZPackage>(BlinkEffectRpc, RPC_BlinkEffect);
         ZRoutedRpc.instance.Register<ZPackage>(DeathwardEffectRpc, RPC_DeathwardEffect);
         ZRoutedRpc.instance.Register<ZPackage>(ReapingFeedbackRpc, RPC_ReapingFeedback);
         ZRoutedRpc.instance.Register<ZPackage>(BlamerKarmaRequestRpc, RPC_BlamerKarmaRequest);
@@ -2121,6 +2190,7 @@ internal static class CreatureModifierManager
         character.m_nview.Register(
             ReapingRespawnRequestRpc,
             sender => RPC_ReapingRespawnRequest(character, sender));
+        CreatureVampiricFeedback.Register(character, character.m_nview);
         InitializeServerReflectionObservation(character);
     }
 
@@ -2147,6 +2217,7 @@ internal static class CreatureModifierManager
         ZDOID characterId = character.GetZDOID();
         if (characterId != ZDOID.None)
         {
+            CreatureVampiricFeedback.Forget(characterId);
             // Unloading the Unity instance does not destroy its synchronized identity.
             // Keep health observations and replay protection until the ZDO is removed.
             if (ZDOMan.instance == null || ZDOMan.instance.GetZDO(characterId) == null)
@@ -2187,19 +2258,30 @@ internal static class CreatureModifierManager
             ReapingDeathEpoch++;
         }
 
+        StaggerByController = new();
         ActivePlayerDebuffs.Clear();
         ActivePlayerRuntimeDebuffs.Clear();
         PlayerControlDebuffWakeIds.Clear();
         NextInactivePlayerDebuffProbeTimes.Clear();
         ModifierHotPathStates.Clear();
         ModifierHudRefreshStates.Clear();
+        ResetHudDecorations(EnemyHud.instance);
         CreaturePovHud.ClearRows();
         RuntimeModifierReprobeTimes.Clear();
         PendingReapingHealthBonusRatios.Clear();
         PassiveModifierProbeDoneCharacters.Clear();
         ActivePassiveModifierCharacters.Clear();
         PassiveModifierSchedules.Clear();
+        CreaturePassiveVisual.Reset();
+        CreatureSoulbound.Reset();
         CreatureToxicAura.Reset();
+        CreatureVoidcaller.Reset();
+        CreatureNecromancer.Reset();
+        CreatureBlinkEffects.Reset();
+        CreatureCombatEffects.Reset();
+        CreatureVampiricFeedback.Reset();
+        CreatureAfflictionStatus.ResetWorld();
+        CreatureModifierFx.ClearAssets();
         ActiveReapingModifierCharacters.Clear();
         UnqueryableReapingModifierCharacters.Clear();
         ReapingNearbyCandidateIds.Clear();
@@ -2207,6 +2289,7 @@ internal static class CreatureModifierManager
         ReapingOverlapBuffer = new Collider[InitialReapingOverlapBufferSize];
         CancelPendingReapingPhysicsSync();
         BlinkAttackAiOverridePool.Clear();
+        HudDecorations = new ConditionalWeakTable<RectTransform, HudDecorationState>();
         HudIconStates = new ConditionalWeakTable<RectTransform, HudIconState>();
         BlamerAlertIconStates = new ConditionalWeakTable<RectTransform, BlamerAlertIconState>();
         HudContentStates = new ConditionalWeakTable<RectTransform, HudContentState>();
@@ -2217,7 +2300,6 @@ internal static class CreatureModifierManager
         CachedSneakFrame = -1;
         CachedSneakState = false;
         PendingPlayerSpiritDamage.Clear();
-        PendingVampiricDamage.Clear();
         PendingReflectionDamage.Clear();
         FinalDeathwardConsumedHits.Clear();
         PendingVortexProjectileDecisions.Clear();
@@ -2250,8 +2332,6 @@ internal static class CreatureModifierManager
         CurrentVortexProjectileImpact = null;
         CurrentRpcDamageContext = default;
         CurrentDelayedDamageTickContext = default;
-        MissingDeathwardEffectPrefabs.Clear();
-        MissingReapingEffectPrefabs.Clear();
         UndodgeableRuntimeFailureReported = false;
         DeathwardRuntimeFailureReported = false;
         CurrentUndodgeableSourceContext = default;
@@ -2493,10 +2573,27 @@ internal static class CreatureModifierManager
             hasChances = ApplyModifierChances(chances, enforcerModifiers) || hasChances;
         }
 
-        ModifierMask mask = hasChances
-            ? RollConfiguredMask(character, chances, CreaturePovCompatibility.GetExcludedModifiers(character))
-            : ModifierMask.None;
-        mask = LimitRolledModifiers(mask, CreatureLevelManager.GetMaximumRolledModifiers(character));
+        ModifierMask mask = ModifierMask.None;
+        if (hasChances)
+        {
+            ModifierMask excluded = CreaturePovCompatibility.GetExcludedModifiers(character);
+            ModifierMask needed = chances.Get("enraged") > 0f ? ModifierMask.Enraged : ModifierMask.None;
+            if (chances.Get("homing") > 0f)
+            {
+                if (CreatureHomingLaunchPatch.Available) needed |= ModifierMask.Homing;
+                else excluded |= ModifierMask.Homing;
+            }
+            needed &= ~excluded;
+            if (needed != ModifierMask.None)
+            {
+                if (CreatureAttackLoadout.AwaitingLoadout(character)) return;
+                excluded |= CreatureAttackLoadout.Unsupported(character, needed);
+            }
+            if (!HasModifier(excluded, ModifierMask.Unflinching) && chances.Get("unflinching") > 0f &&
+                !CanRollUnflinching(character))
+                excluded |= ModifierMask.Unflinching;
+            mask = RollConfiguredMask(character, chances, excluded, CreatureLevelManager.GetMaximumRolledModifiers(character));
+        }
 
         ModifierPowerDefinition powers = new();
         bool hasPowers = false;
@@ -2572,6 +2669,34 @@ internal static class CreatureModifierManager
             mask |= ModifierSpecsByKey[modifier].Mask;
         }
 
+        if (HasModifier(mask, ModifierMask.Soulbound) && !CreatureSoulbound.CanBind(character))
+        {
+            error = "Soulbound requires an untamed MonsterAI.";
+            return false;
+        }
+        if (HasModifier(mask, ModifierMask.Voidcaller) && !CreatureVoidcaller.CanCast(character))
+        {
+            error = "Voidcaller requires an untamed MonsterAI.";
+            return false;
+        }
+        if (HasModifier(mask, ModifierMask.Necromancer) && (!CreatureNecromancerAI.IsAvailable || !IsNecromancerCaster(character)))
+        {
+            error = "Necromancer requires compatible monster navigation and an eligible untamed MonsterAI.";
+            return false;
+        }
+        ModifierMask unsupported = CreatureAttackLoadout.Unsupported(character, mask);
+        if (HasModifier(mask, ModifierMask.Homing) &&
+            (!CreatureHomingLaunchPatch.Available || HasModifier(unsupported, ModifierMask.Homing)))
+        {
+            error = "Homing requires a monster with a projectile weapon in its own loadout.";
+            return false;
+        }
+        if (HasModifier(unsupported, ModifierMask.Enraged))
+        {
+            error = "Enraged requires an attack that deals blunt, slash or pierce damage.";
+            return false;
+        }
+
         if (!CreatureLevelManager.TrySelectModifierPowers(character, out ModifierPowerDefinition powers))
         {
             powers = new ModifierPowerDefinition();
@@ -2610,6 +2735,30 @@ internal static class CreatureModifierManager
         ApplyRuntimeModifierStats(character, zdo);
     }
 
+    internal static bool HasStoredModifiers(Character source) =>
+        TryGetZdo(source, out ZDO data) && data.GetBool(AppliedKey) &&
+        GetStoredModifierMask(data) != ModifierMask.None;
+
+    // Both kill credit and loot can read a dead creature. Neither needs ownership or a HUD.
+    internal static ModifierMask GetRewardModifiers(Character character, out int count)
+    {
+        count = 0;
+        if (!TryGetZdo(character, out ZDO zdo) || !zdo.GetBool(AppliedKey)) return ModifierMask.None;
+        ModifierMask stored = GetStoredModifierMask(zdo);
+        if (stored == ModifierMask.None || CreatureNecromancerSpawn.IsRaised(zdo) ||
+            character.IsTamed() || !CreatureLevelManager.AllowsModifierEffects(character))
+            return ModifierMask.None;
+
+        ModifierMask active = ModifierMask.None;
+        foreach (ModifierSpec spec in ModifierSpecs)
+        {
+            if (!HasModifier(stored, spec.Mask) || !HasConfiguredEffect(zdo, spec)) continue;
+            active |= spec.Mask;
+            count++;
+        }
+        return active;
+    }
+
     internal static bool InheritModifiers(Character source, Character target)
     {
         if (!CreatureLevelManager.IsLevelSystemEnabled() || source == null || target == null || source == target || target.IsPlayer() ||
@@ -2646,12 +2795,37 @@ internal static class CreatureModifierManager
         ClearStoredRuntimeModifierState(targetZdo);
         ModifierMask inheritedMask = GetStoredModifierMask(sourceZdo);
         CaptureInheritedReapingHealthRatio(sourceZdo, target, inheritedMask);
+        if (HasModifier(inheritedMask, ModifierMask.Soulbound) && !CreatureSoulbound.CanBind(target))
+            inheritedMask &= ~ModifierMask.Soulbound;
+        if (HasModifier(inheritedMask, ModifierMask.Voidcaller) && !CreatureVoidcaller.CanCast(target))
+            inheritedMask &= ~ModifierMask.Voidcaller;
+        if (HasModifier(inheritedMask, ModifierMask.Necromancer) && !IsNecromancerCaster(target))
+            inheritedMask &= ~ModifierMask.Necromancer;
+        if ((inheritedMask & CreatureAttackLoadout.Dependent) != 0 && !CreatureAttackLoadout.AwaitingLoadout(target))
+            inheritedMask &= ~CreatureAttackLoadout.Unsupported(target, inheritedMask);
         SetStoredModifierMask(targetZdo, inheritedMask);
-        CopyStoredModifierPowers(sourceZdo, targetZdo);
+        CopyStoredModifierPowers(sourceZdo, targetZdo, inheritedMask);
         CopyStoredRuntimeModifierState(sourceZdo, targetZdo, inheritedMask);
         targetZdo.Set(AppliedKey, true);
         ActivateStoredModifierState(target, targetZdo, inheritedMask);
         return true;
+    }
+
+    // Death captures the final state without rolling for an unmodified creature.
+    internal static bool TryCaptureDeathModifiers(ZDO zdo, out string serialized)
+    {
+        serialized = string.Empty;
+        if (!zdo.GetBool(AppliedKey)) return true;
+        try
+        {
+            serialized = SerializeModifierState(zdo.m_uid);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            CreatureManagerPlugin.Log.LogWarning($"Could not snapshot a fallen creature: {ex.Message}");
+            return false;
+        }
     }
 
     internal static string CaptureModifierState(Character character)
@@ -2685,6 +2859,13 @@ internal static class CreatureModifierManager
         }
     }
 
+    internal static bool RestoreRaisedModifiers(Character character, ZDO zdo, string snapshot)
+    {
+        if (snapshot.Length != 0) return RestoreModifierState(character, snapshot);
+        StoreInitialModifierState(character, zdo, ModifierMask.None, new ModifierPowerDefinition());
+        return true;
+    }
+
     internal static bool RestoreModifierState(Character character, string serializedState)
     {
         if (CreatureLevelManager.IsFrozenKingPhaseTwo(character) ||
@@ -2706,6 +2887,8 @@ internal static class CreatureModifierManager
         UntrackRuntimeModifiers(character);
         ResetBlamerKarmaNetworkState(character);
         InvalidateModifierCaches(character);
+        CreatureSoulbound.ClearLinks(zdo);
+        CreatureVoidcaller.ClearAttackers(zdo);
         ClearSerializedModifierState(zdo);
 
         foreach (KeyValuePair<int, float> entry in snapshot!.Floats)
@@ -2744,6 +2927,32 @@ internal static class CreatureModifierManager
         }
 
         ModifierMask restoredMask = GetStoredModifierMask(zdo);
+        if (HasModifier(restoredMask, ModifierMask.Soulbound) && !CreatureSoulbound.CanBind(character))
+        {
+            restoredMask &= ~ModifierMask.Soulbound;
+            SetStoredModifierMask(zdo, restoredMask);
+            zdo.RemoveFloat(CreatureSoulbound.RadiusKey.GetStableHashCode());
+            zdo.RemoveInt(CreatureSoulbound.LimitKey.GetStableHashCode());
+            zdo.RemoveFloat(CreatureSoulbound.CooldownKey.GetStableHashCode());
+        }
+        if (HasModifier(restoredMask, ModifierMask.Voidcaller) && !CreatureVoidcaller.CanCast(character))
+        {
+            restoredMask &= ~ModifierMask.Voidcaller;
+            SetStoredModifierMask(zdo, restoredMask);
+            zdo.RemoveFloat(VoidcallerCooldownKey.GetStableHashCode());
+            zdo.RemoveFloat(VoidcallerDelayKey.GetStableHashCode());
+            zdo.RemoveFloat(VoidcallerRadiusKey.GetStableHashCode());
+            zdo.RemoveFloat(VoidcallerHeightKey.GetStableHashCode());
+        }
+        if (HasModifier(restoredMask, ModifierMask.Necromancer) && !IsNecromancerCaster(character))
+        {
+            restoredMask &= ~ModifierMask.Necromancer;
+            SetStoredModifierMask(zdo, restoredMask);
+            zdo.RemoveFloat(NecromancerChannelKey.GetStableHashCode());
+            zdo.RemoveInt(NecromancerMaxRaisesKey.GetStableHashCode());
+        }
+        if (!CreatureAttackLoadout.AwaitingLoadout(character))
+            restoredMask = ValidateStoredLoadout(character, zdo, restoredMask);
         ActivateStoredModifierState(character, zdo, restoredMask);
         return true;
     }
@@ -2934,6 +3143,8 @@ internal static class CreatureModifierManager
 
     private static void ClearStoredRuntimeModifierState(ZDO zdo)
     {
+        CreatureSoulbound.ClearLinks(zdo);
+        CreatureVoidcaller.ClearAttackers(zdo);
         zdo.RemoveFloat(DeathwardNextReadyTimeKey);
         zdo.RemoveInt(DeathwardActivationCountKey);
         zdo.RemoveFloat(BlinkNextTimeKey);
@@ -3091,6 +3302,7 @@ internal static class CreatureModifierManager
         return (HasModifier(mask, ModifierMask.Regenerating) && now >= schedule.NextRegeneration) ||
                (HasModifier(mask, ModifierMask.Chameleon) && now >= schedule.NextChameleon) ||
                (HasModifier(mask, ModifierMask.Blamer) && now >= schedule.NextBlamer) ||
+               (HasModifier(mask, ModifierMask.Voidcaller) && now >= schedule.NextVoidcaller) ||
                (HasModifier(mask, ModifierMask.ToxicAura) && now >= schedule.NextToxicAura);
     }
 
@@ -3105,6 +3317,7 @@ internal static class CreatureModifierManager
                 NextRegeneration = now + 1f,
                 NextChameleon = now + chameleonInterval,
                 NextBlamer = now + BlamerTickInterval,
+                NextVoidcaller = now + 1f,
                 NextToxicAura = now + CreatureToxicAura.TickInterval
             };
             PassiveModifierSchedules[id] = schedule;
@@ -3118,7 +3331,10 @@ internal static class CreatureModifierManager
         int id = character.GetInstanceID();
         PassiveModifierProbeDoneCharacters.Add(id);
         ModifierMask mask = GetStoredModifierMask(zdo);
+        CreaturePassiveVisual.Track(character, mask);
+        CreatureSoulbound.Track(character, HasModifier(mask, ModifierMask.Soulbound));
         CreatureToxicAura.Track(character, HasModifier(mask, ModifierMask.ToxicAura));
+        CreatureNecromancer.Track(character, HasModifier(mask, ModifierMask.Necromancer));
         if (character.IsDead())
         {
             ActivePassiveModifierCharacters.Remove(id);
@@ -3144,7 +3360,7 @@ internal static class CreatureModifierManager
             PassiveModifierSchedules.Remove(id);
             ActiveReapingModifierCharacters.Remove(id);
             UnqueryableReapingModifierCharacters.Remove(id);
-            ModifierMask trackedMask = ModifierMask.Regenerating | ModifierMask.Chameleon | ModifierMask.Blamer | ModifierMask.Reaping | ModifierMask.ToxicAura;
+            ModifierMask trackedMask = ModifierMask.Regenerating | ModifierMask.Chameleon | ModifierMask.Blamer | ModifierMask.Reaping | ModifierMask.ToxicAura | ModifierMask.Voidcaller;
             if ((mask & trackedMask) != 0)
             {
                 PassiveModifierProbeDoneCharacters.Remove(id);
@@ -3195,7 +3411,8 @@ internal static class CreatureModifierManager
         bool hasReaping = HasModifier(mask, ModifierMask.Reaping) && HasStoredReapingSettings(zdo);
         bool hasToxicAura = HasModifier(mask, ModifierMask.ToxicAura) &&
                             zdo.GetFloat(ToxicAuraPowerKey, ToxicAuraDefaultPower) > 0f;
-        bool hasPassiveModifier = hasRegenerating || hasChameleon || hasBlamer || hasToxicAura;
+        bool hasPassiveModifier = hasRegenerating || hasChameleon || hasBlamer || hasToxicAura ||
+                                  HasModifier(mask, ModifierMask.Voidcaller) && CreatureVoidcaller.CanCast(character);
         if (hasPassiveModifier && canRunPassiveModifier)
         {
             ActivePassiveModifierCharacters.Add(id);
@@ -3250,7 +3467,11 @@ internal static class CreatureModifierManager
         }
 
         int id = character.GetInstanceID();
+        CreaturePassiveVisual.Forget(id);
+        CreatureSoulbound.Forget(id);
         CreatureToxicAura.Forget(id);
+        CreatureVoidcaller.Forget(character);
+        CreatureNecromancer.Forget(character);
         PassiveModifierProbeDoneCharacters.Remove(id);
         ActivePassiveModifierCharacters.Remove(id);
         PassiveModifierSchedules.Remove(id);
@@ -3261,7 +3482,7 @@ internal static class CreatureModifierManager
 
     private static bool HasQueryableReapingCollider(Character character)
     {
-        int layerMask = GetReapingCharacterLayerMask();
+        int layerMask = GetCharacterLayerMask();
         foreach (Collider collider in character.GetComponentsInChildren<Collider>(true))
         {
             if (collider != null &&
@@ -3281,16 +3502,11 @@ internal static class CreatureModifierManager
         foreach (ModifierSpec spec in ModifierSpecs)
         {
             bool active = HasModifier(mask, spec.Mask);
-            if (spec.ProcChanceKey != null)
+            if (spec.ProcChanceKey is { } chanceKey)
             {
-                if (active)
-                {
-                    zdo.Set(spec.ProcChanceKey, ResolveStoredPlayerDebuffProcChance(spec.Mask, powers));
-                }
-                else
-                {
-                    zdo.RemoveFloat(spec.ProcChanceKey);
-                }
+                SetActiveFloat(zdo, chanceKey, active, ResolveAfflictionProcChance(powers.Get(chanceKey)) * 100f);
+                // Disorienting has no separate strength. Its only scalar is the proc chance.
+                if (spec.Mask == ModifierMask.Disorienting) continue;
             }
 
             if (active)
@@ -3303,26 +3519,42 @@ internal static class CreatureModifierManager
             }
         }
 
+        SetActiveFloat(zdo, ReflectionChanceKey, HasModifier(mask, ModifierMask.Reflection),
+            Mathf.Clamp01(powers.ReflectionProcChance ?? ReflectionDefaultProcChance) * 100f);
         bool exposedActive = HasModifier(mask, ModifierMask.Exposed);
-        SetActiveFloat(zdo, ExposedDurationKey, exposedActive, ResolvePlayerDebuffDuration(powers.ExposedDuration, PlayerDebuffDuration));
+        SetActiveFloat(zdo, ExposedDurationKey, exposedActive, ResolvePlayerDebuffDuration(powers.ExposedDuration, ExposedDefaultDuration));
         bool weakenedActive = HasModifier(mask, ModifierMask.Weakened);
-        SetActiveFloat(zdo, WeakenedDurationKey, weakenedActive, ResolvePlayerDebuffDuration(powers.WeakenedDuration, PlayerDebuffDuration));
+        SetActiveFloat(zdo, WeakenedDurationKey, weakenedActive, ResolvePlayerDebuffDuration(powers.WeakenedDuration, WeakenedDefaultDuration));
         bool witheredActive = HasModifier(mask, ModifierMask.Withered);
-        SetActiveFloat(zdo, WitheredDurationKey, witheredActive, ResolvePlayerDebuffDuration(powers.WitheredDuration, PlayerDebuffDuration));
+        SetActiveFloat(zdo, WitheredDurationKey, witheredActive, ResolvePlayerDebuffDuration(powers.WitheredDuration, WitheredDefaultDuration));
         bool cripplingActive = HasModifier(mask, ModifierMask.Crippling);
         SetActiveFloat(zdo, CripplingJumpPowerKey, cripplingActive, Mathf.Clamp01(powers.CripplingJump ?? CripplingDefaultPower));
-        SetActiveFloat(zdo, CripplingDurationKey, cripplingActive, ResolvePlayerDebuffDuration(powers.CripplingDuration, ControlDebuffDuration));
+        SetActiveFloat(zdo, CripplingDurationKey, cripplingActive, ResolvePlayerDebuffDuration(powers.CripplingDuration, CripplingDefaultDuration));
         bool disruptiveActive = HasModifier(mask, ModifierMask.Disruptive);
-        SetActiveFloat(zdo, DisruptiveEitrPowerKey, disruptiveActive, Mathf.Clamp01(powers.DisruptiveEitr ?? DisruptiveDefaultPower));
-        SetActiveFloat(zdo, DisruptiveDurationKey, disruptiveActive, ResolvePlayerDebuffDuration(powers.DisruptiveDuration, ControlDebuffDuration));
+        SetActiveFloat(zdo, DisruptiveEitrPowerKey, disruptiveActive, Mathf.Clamp01(powers.DisruptiveEitr ?? DisruptiveDefaultEitrPower));
+        SetActiveFloat(zdo, DisruptiveDurationKey, disruptiveActive, ResolvePlayerDebuffDuration(powers.DisruptiveDuration, DisruptiveDefaultDuration));
         bool adrenalineDrainActive = HasModifier(mask, ModifierMask.AdrenalineDrain);
         SetActiveFloat(zdo, AdrenalineDrainGainReductionKey, adrenalineDrainActive, Mathf.Clamp01(powers.AdrenalineDrainGainReduction ?? AdrenalineDrainDefaultGainReduction));
         SetActiveFloat(zdo, AdrenalineDrainDurationKey, adrenalineDrainActive, ResolvePlayerDebuffDuration(powers.AdrenalineDrainDuration, AdrenalineDrainDefaultDuration));
         bool corrosiveActive = HasModifier(mask, ModifierMask.Corrosive);
-        SetActiveFloat(zdo, CorrosiveDurationKey, corrosiveActive, ResolvePlayerDebuffDuration(powers.CorrosiveDuration, PlayerDebuffDuration));
+        SetActiveFloat(zdo, CorrosionPerSecondKey, corrosiveActive, Mathf.Clamp01(powers.CorrosionPerSecond ?? DefaultCorrosionPerSecond));
+        SetActiveFloat(zdo, CorrosiveDurationKey, corrosiveActive, ResolvePlayerDebuffDuration(powers.CorrosiveDuration, CorrosiveDefaultDuration));
+        SetActiveFloat(zdo, BlindingDurationKey, HasModifier(mask, ModifierMask.Blinding),
+            ResolvePlayerDebuffDuration(powers.BlindingDuration, BlindingDefaultDuration));
+        SetActiveFloat(zdo, DisorientingDurationKey, HasModifier(mask, ModifierMask.Disorienting),
+            ResolvePlayerDebuffDuration(powers.DisorientingDuration, DisorientingDefaultDuration));
 
         bool deathwardActive = HasModifier(mask, ModifierMask.Deathward);
         SetActiveFloat(zdo, DeathwardCooldownKey, deathwardActive, ResolveDeathwardCooldown(powers.DeathwardCooldown));
+        bool voidcaller = HasModifier(mask, ModifierMask.Voidcaller);
+        SetActiveFloat(zdo, VoidcallerDelayKey, voidcaller, powers.VoidcallerDelay ?? VoidcallerDefaultDelay);
+        SetActiveFloat(zdo, VoidcallerRadiusKey, voidcaller, powers.VoidcallerRadius ?? VoidcallerDefaultRadius);
+        SetActiveFloat(zdo, VoidcallerHeightKey, voidcaller, powers.VoidcallerHeight ?? VoidcallerDefaultHeight);
+        bool soulbound = HasModifier(mask, ModifierMask.Soulbound);
+        SetActiveInt(zdo, CreatureSoulbound.LimitKey, soulbound, powers.SoulboundLimit ?? CreatureSoulbound.DefaultLimit);
+        SetActiveFloat(zdo, CreatureSoulbound.CooldownKey, soulbound, powers.SoulboundCooldown ?? CreatureSoulbound.DefaultCooldown);
+        SetActiveInt(zdo, NecromancerMaxRaisesKey, HasModifier(mask, ModifierMask.Necromancer),
+            Math.Max(1, powers.NecromancerMaxRaises ?? NecromancerDefaultMaxRaises));
         SetActiveInt(zdo, DeathwardMaxActivationsKey, deathwardActive, ResolveDeathwardMaxActivations(powers.DeathwardMaxActivations));
         bool regeneratingActive = HasModifier(mask, ModifierMask.Regenerating);
         SetActiveFloat(
@@ -3373,44 +3605,75 @@ internal static class CreatureModifierManager
         }
     }
 
-    private static void CopyStoredModifierPowers(ZDO source, ZDO target)
+    internal static void ValidateStartedLoadout(Humanoid humanoid)
     {
-        ModifierMask mask = GetStoredModifierMask(source);
+        if (!humanoid.IsPlayer() && TryGetZdo(humanoid, out ZDO zdo) && humanoid.m_nview.IsOwner())
+            ValidateStoredLoadout(humanoid, zdo, GetStoredModifierMask(zdo));
+    }
+
+    private static ModifierMask ValidateStoredLoadout(Character character, ZDO zdo, ModifierMask mask)
+    {
+        ModifierMask unsupported = CreatureAttackLoadout.Unsupported(character, mask);
+        if (unsupported == ModifierMask.None) return mask;
+        mask &= ~unsupported;
+        SetStoredModifierMask(zdo, mask);
+        if (HasModifier(unsupported, ModifierMask.Homing))
+            zdo.RemoveFloat(HomingStrongChanceKey.GetStableHashCode());
+        if (HasModifier(unsupported, ModifierMask.Enraged))
+            zdo.RemoveFloat(EnragedBonusKey.GetStableHashCode());
+        InvalidateModifierCaches(character);
+        return mask;
+    }
+
+    private static void CopyStoredModifierPowers(ZDO source, ZDO target, ModifierMask mask)
+    {
         foreach (ModifierSpec spec in ModifierSpecs)
         {
             bool active = HasModifier(mask, spec.Mask);
-            if (spec.ProcChanceKey != null)
+            if (spec.ProcChanceKey is { } chanceKey)
             {
-                SetActiveFloat(
-                    target,
-                    spec.ProcChanceKey,
-                    active,
-                    source.GetFloat(spec.ProcChanceKey, 0f));
+                SetActiveFloat(target, chanceKey, active, source.GetFloat(chanceKey, DefaultAfflictionProcChance * 100f));
+                if (spec.Mask == ModifierMask.Disorienting) continue;
             }
-
-            SetActiveFloat(target, spec.PowerKey, active, source.GetFloat(spec.PowerKey, 0f));
+            float fallback = spec.Mask == ModifierMask.Homing ? HomingDefaultStrongChance : 0f;
+            SetActiveFloat(target, spec.PowerKey, active, source.GetFloat(spec.PowerKey, fallback));
         }
 
+        SetActiveFloat(target, ReflectionChanceKey, HasModifier(mask, ModifierMask.Reflection), source.GetFloat(ReflectionChanceKey, 0f));
         bool exposedActive = HasModifier(mask, ModifierMask.Exposed);
-        SetActiveFloat(target, ExposedDurationKey, exposedActive, source.GetFloat(ExposedDurationKey, 0f));
+        SetActiveFloat(target, ExposedDurationKey, exposedActive, source.GetFloat(ExposedDurationKey, ExposedDefaultDuration));
         bool weakenedActive = HasModifier(mask, ModifierMask.Weakened);
-        SetActiveFloat(target, WeakenedDurationKey, weakenedActive, source.GetFloat(WeakenedDurationKey, 0f));
+        SetActiveFloat(target, WeakenedDurationKey, weakenedActive, source.GetFloat(WeakenedDurationKey, WeakenedDefaultDuration));
         bool witheredActive = HasModifier(mask, ModifierMask.Withered);
-        SetActiveFloat(target, WitheredDurationKey, witheredActive, source.GetFloat(WitheredDurationKey, 0f));
+        SetActiveFloat(target, WitheredDurationKey, witheredActive, source.GetFloat(WitheredDurationKey, WitheredDefaultDuration));
         bool cripplingActive = HasModifier(mask, ModifierMask.Crippling);
         SetActiveFloat(target, CripplingJumpPowerKey, cripplingActive, source.GetFloat(CripplingJumpPowerKey, 0f));
-        SetActiveFloat(target, CripplingDurationKey, cripplingActive, source.GetFloat(CripplingDurationKey, 0f));
+        SetActiveFloat(target, CripplingDurationKey, cripplingActive, source.GetFloat(CripplingDurationKey, CripplingDefaultDuration));
         bool disruptiveActive = HasModifier(mask, ModifierMask.Disruptive);
-        SetActiveFloat(target, DisruptiveEitrPowerKey, disruptiveActive, source.GetFloat(DisruptiveEitrPowerKey, 0f));
-        SetActiveFloat(target, DisruptiveDurationKey, disruptiveActive, source.GetFloat(DisruptiveDurationKey, 0f));
+        SetActiveFloat(target, DisruptiveEitrPowerKey, disruptiveActive, source.GetFloat(DisruptiveEitrPowerKey, DisruptiveDefaultEitrPower));
+        SetActiveFloat(target, DisruptiveDurationKey, disruptiveActive, source.GetFloat(DisruptiveDurationKey, DisruptiveDefaultDuration));
         bool adrenalineDrainActive = HasModifier(mask, ModifierMask.AdrenalineDrain);
         SetActiveFloat(target, AdrenalineDrainGainReductionKey, adrenalineDrainActive, source.GetFloat(AdrenalineDrainGainReductionKey, 0f));
-        SetActiveFloat(target, AdrenalineDrainDurationKey, adrenalineDrainActive, source.GetFloat(AdrenalineDrainDurationKey, 0f));
+        SetActiveFloat(target, AdrenalineDrainDurationKey, adrenalineDrainActive, source.GetFloat(AdrenalineDrainDurationKey, AdrenalineDrainDefaultDuration));
         bool corrosiveActive = HasModifier(mask, ModifierMask.Corrosive);
-        SetActiveFloat(target, CorrosiveDurationKey, corrosiveActive, source.GetFloat(CorrosiveDurationKey, 0f));
+        SetActiveFloat(target, CorrosionPerSecondKey, corrosiveActive, source.GetFloat(CorrosionPerSecondKey, DefaultCorrosionPerSecond));
+        SetActiveFloat(target, CorrosiveDurationKey, corrosiveActive, source.GetFloat(CorrosiveDurationKey, CorrosiveDefaultDuration));
+        SetActiveFloat(target, BlindingDurationKey, HasModifier(mask, ModifierMask.Blinding),
+            source.GetFloat(BlindingDurationKey, BlindingDefaultDuration));
+        SetActiveFloat(target, DisorientingDurationKey, HasModifier(mask, ModifierMask.Disorienting),
+            source.GetFloat(DisorientingDurationKey, DisorientingDefaultDuration));
 
         bool deathwardActive = HasModifier(mask, ModifierMask.Deathward);
         SetActiveFloat(target, DeathwardCooldownKey, deathwardActive, source.GetFloat(DeathwardCooldownKey, 0f));
+        bool voidcaller = HasModifier(mask, ModifierMask.Voidcaller);
+        SetActiveFloat(target, VoidcallerDelayKey, voidcaller, source.GetFloat(VoidcallerDelayKey, VoidcallerDefaultDelay));
+        SetActiveFloat(target, VoidcallerRadiusKey, voidcaller, source.GetFloat(VoidcallerRadiusKey, VoidcallerDefaultRadius));
+        SetActiveFloat(target, VoidcallerHeightKey, voidcaller, source.GetFloat(VoidcallerHeightKey, VoidcallerDefaultHeight));
+        bool soulbound = HasModifier(mask, ModifierMask.Soulbound);
+        SetActiveInt(target, CreatureSoulbound.LimitKey, soulbound, source.GetInt(CreatureSoulbound.LimitKey, CreatureSoulbound.DefaultLimit));
+        SetActiveFloat(target, CreatureSoulbound.CooldownKey, soulbound, source.GetFloat(CreatureSoulbound.CooldownKey, CreatureSoulbound.DefaultCooldown));
+        SetActiveInt(target, NecromancerMaxRaisesKey, HasModifier(mask, ModifierMask.Necromancer),
+            source.GetInt(NecromancerMaxRaisesKey, NecromancerDefaultMaxRaises));
         SetActiveInt(target, DeathwardMaxActivationsKey, deathwardActive, source.GetInt(DeathwardMaxActivationsKey, 0));
         bool regeneratingActive = HasModifier(mask, ModifierMask.Regenerating);
         SetActiveFloat(
@@ -3455,28 +3718,8 @@ internal static class CreatureModifierManager
         return !value.HasValue || float.IsNaN(value.Value) ? 0f : Mathf.Clamp(value.Value, 0f, 100f);
     }
 
-    private static float ResolvePlayerDebuffProcChance(float? value, float fallback = PlayerDebuffDefaultProcChance)
-    {
-        return Mathf.Clamp01(value ?? fallback);
-    }
-
-    private static float ResolveStoredPlayerDebuffProcChance(ModifierMask mask, ModifierPowerDefinition powers)
-    {
-        float? configured = mask switch
-        {
-            ModifierMask.Exposed => powers.ExposedProcChance,
-            ModifierMask.Weakened => powers.WeakenedProcChance,
-            ModifierMask.Withered => powers.WitheredProcChance,
-            ModifierMask.Crippling => powers.CripplingProcChance,
-            ModifierMask.Disruptive => powers.DisruptiveProcChance,
-            ModifierMask.AdrenalineDrain => powers.AdrenalineDrainProcChance,
-            ModifierMask.Corrosive => powers.CorrosiveProcChance,
-            ModifierMask.Reflection => powers.ReflectionProcChance,
-            _ => null
-        };
-        float fallback = mask == ModifierMask.Reflection ? ReflectionDefaultProcChance : PlayerDebuffDefaultProcChance;
-        return ResolvePlayerDebuffProcChance(configured, fallback) * 100f;
-    }
+    private static float ResolveAfflictionProcChance(float? chance) =>
+        Mathf.Clamp01(chance ?? DefaultAfflictionProcChance);
 
     private static float ResolvePlayerDebuffDuration(float? value, float fallback)
     {
@@ -3488,59 +3731,83 @@ internal static class CreatureModifierManager
         return Mathf.Clamp(value ?? DeathwardDefaultPower, 0.01f, 1f);
     }
 
-    private static ModifierMask RollConfiguredMask(Character character, ModifierChanceDefinition chances, ModifierMask excluded)
+    private static ModifierMask RollConfiguredMask(Character character, ModifierChanceDefinition chances, ModifierMask excluded, int maximum)
     {
-        ModifierMask mask = ModifierMask.None;
+        ModifierMask first = ModifierMask.None;
+        int successfulGroups = 0;
+        int firstCount = 0;
         foreach (ModifierGroup group in ModifierGroupOrder)
         {
-            float total = 0f;
-            foreach (ModifierSpec spec in ModifierSpecs)
-            {
-                if (spec.Group == group && (excluded & spec.Mask) == 0 && IsModifierApplicable(character, spec))
-                {
-                    total += ClampChance(spec.GetChance(chances));
-                }
-            }
+            ModifierMask pick = RollGroup(character, chances, group, excluded, first);
+            if (pick == ModifierMask.None) continue;
+            first |= pick;
+            successfulGroups |= 1 << (int)group;
+            firstCount++;
+        }
 
-            if (total <= 0f)
+        if (maximum <= ModifierGroupOrder.Length)
+            return LimitRolledModifiers(first, maximum);
+
+        ModifierMask extra = ModifierMask.None;
+        foreach (ModifierGroup group in ModifierGroupOrder)
+        {
+            if ((successfulGroups & (1 << (int)group)) != 0)
+                extra |= RollGroup(character, chances, group, excluded, first | extra);
+        }
+
+        return first | LimitRolledModifiers(extra, maximum - firstCount);
+    }
+
+    private static ModifierMask RollGroup(Character character, ModifierChanceDefinition chances, ModifierGroup group,
+        ModifierMask excluded, ModifierMask selected)
+    {
+        // Only automatic picks conflict. A loadout exclusion alone must never suppress its counterpart.
+        excluded |= selected;
+        if (HasModifier(selected, ModifierMask.Disorienting)) excluded |= ModifierMask.Blinding;
+        if (HasModifier(selected, ModifierMask.Blinding)) excluded |= ModifierMask.Disorienting;
+        if (HasModifier(selected, ModifierMask.Homing)) excluded |= ModifierMask.Undodgeable;
+        if (HasModifier(selected, ModifierMask.Undodgeable)) excluded |= ModifierMask.Homing;
+
+        float total = 0f;
+        foreach (ModifierSpec spec in ModifierSpecs)
+        {
+            if (spec.Group == group && (excluded & spec.Mask) == 0 && IsModifierApplicable(character, spec))
+            {
+                total += ClampChance(spec.GetChance(chances));
+            }
+        }
+
+        if (total <= 0f)
+        {
+            return ModifierMask.None;
+        }
+
+        float roll = UnityEngine.Random.Range(0f, total > 100f ? total : 100f);
+        ModifierMask lastCandidate = ModifierMask.None;
+        foreach (ModifierSpec spec in ModifierSpecs)
+        {
+            if (spec.Group != group || (excluded & spec.Mask) != 0 || !IsModifierApplicable(character, spec))
             {
                 continue;
             }
 
-            float roll = UnityEngine.Random.Range(0f, total > 100f ? total : 100f);
-            ModifierMask lastCandidate = ModifierMask.None;
-            foreach (ModifierSpec spec in ModifierSpecs)
+            float chance = ClampChance(spec.GetChance(chances));
+            if (chance <= 0f)
             {
-                if (spec.Group != group || (excluded & spec.Mask) != 0 || !IsModifierApplicable(character, spec))
-                {
-                    continue;
-                }
-
-                float chance = ClampChance(spec.GetChance(chances));
-                if (chance <= 0f)
-                {
-                    continue;
-                }
-
-                lastCandidate = spec.Mask;
-                if (roll < chance)
-                {
-                    mask |= spec.Mask;
-                    lastCandidate = ModifierMask.None;
-                    break;
-                }
-
-                roll -= chance;
+                continue;
             }
 
-            // Float Random.Range can return its upper bound; a full group must still select one.
-            if (total >= 100f && lastCandidate != ModifierMask.None)
+            lastCandidate = spec.Mask;
+            if (roll < chance)
             {
-                mask |= lastCandidate;
+                return spec.Mask;
             }
+
+            roll -= chance;
         }
 
-        return mask;
+        // Float Random.Range includes its upper bound.
+        return total >= 100f ? lastCandidate : ModifierMask.None;
     }
 
     private static ModifierMask LimitRolledModifiers(ModifierMask mask, int maximum)
@@ -3550,8 +3817,7 @@ internal static class CreatureModifierManager
             return ModifierMask.None;
         }
 
-        // The four group rolls stay unchanged. Only surplus successes are removed, without
-        // favoring earlier groups or consuming extra random values at the default cap.
+        // Drop only surplus successes, uniformly and without replacement.
         ulong remaining = (ulong)mask;
         int count = 0;
         for (ulong bits = remaining; bits != 0; bits &= bits - 1)
@@ -3576,12 +3842,36 @@ internal static class CreatureModifierManager
         return (ModifierMask)remaining;
     }
 
+    private static bool CanRollUnflinching(Character character)
+    {
+        if (!(character.m_staggerWhenBlocked || character.m_staggerDamageFactor > 0f)) return false;
+
+        // Match Character.Awake's active model. Keep the original eligibility if Unity isn't ready.
+        var animator = character.GetComponentInChildren<Animator>();
+        if (!animator) return true;
+        var controller = animator.runtimeAnimatorController;
+        if (controller && controller is AnimatorOverrideController overrides)
+            controller = overrides.runtimeAnimatorController;
+        if (!controller) return true;
+        if (StaggerByController.TryGetValue(controller, out var cached)) return cached.Value;
+
+        // Eikthyr and its Aspect have the trigger and state, but no transition between them.
+        bool disconnected = controller.name == "eikthyrnir_animator_new";
+        if (!animator.isInitialized) return !disconnected;
+        bool supported = !disconnected && Array.Exists(animator.parameters, static parameter =>
+            parameter.type == AnimatorControllerParameterType.Trigger && parameter.name == "stagger");
+        StaggerByController.Add(controller, new StrongBox<bool>(supported));
+        return supported;
+    }
+
     private static bool IsModifierApplicable(Character character, ModifierSpec spec)
     {
         return spec.Mask switch
         {
-            ModifierMask.Unflinching => character.m_staggerWhenBlocked || character.m_staggerDamageFactor > 0f,
             ModifierMask.Chameleon => HasEligibleChameleonType(character),
+            ModifierMask.Soulbound => CreatureSoulbound.CanBind(character),
+            ModifierMask.Voidcaller => CreatureVoidcaller.CanCast(character),
+            ModifierMask.Necromancer => CreatureNecromancerAI.IsAvailable && IsNecromancerCaster(character),
             ModifierMask.Blamer => !character.IsTamed() && character.GetBaseAI() is MonsterAI,
             _ => true
         };
@@ -3609,18 +3899,43 @@ internal static class CreatureModifierManager
         bool has = false;
         foreach (ModifierSpec spec in ModifierSpecs)
         {
-            if (!modifiers.TryGetValue(spec.Key, out ModifierDefinition definition) || !definition.Power.HasValue)
+            if (!modifiers.TryGetValue(spec.Key, out ModifierDefinition definition)) continue;
+            if (definition.Power.HasValue)
             {
-                continue;
+                spec.SetPower(powers, definition.Power.Value);
+                has = true;
             }
-
-            spec.SetPower(powers, definition.Power.Value);
-            has = true;
+            if (spec.ProcChanceKey is { } key && definition.ProcChance.HasValue)
+            {
+                powers.Set(key, ResolveAfflictionProcChance(definition.ProcChance));
+                has = true;
+            }
         }
 
         if (modifiers.TryGetValue("deathward", out ModifierDefinition deathward) && deathward.Cooldown.HasValue)
         {
             powers.DeathwardCooldown = Mathf.Max(0f, deathward.Cooldown.Value);
+            has = true;
+        }
+
+        if (modifiers.TryGetValue("soulbound", out ModifierDefinition soul))
+        {
+            if (soul.MaxActivations.HasValue) powers.SoulboundLimit = soul.MaxActivations.Value;
+            if (soul.Cooldown.HasValue) powers.SoulboundCooldown = soul.Cooldown.Value;
+            has |= soul.MaxActivations.HasValue || soul.Cooldown.HasValue;
+        }
+
+        if (modifiers.TryGetValue("voidcaller", out ModifierDefinition gate))
+        {
+            if (gate.Duration.HasValue) powers.VoidcallerDelay = gate.Duration;
+            if (gate.Radius.HasValue) powers.VoidcallerRadius = gate.Radius;
+            if (gate.MaxRange.HasValue) powers.VoidcallerHeight = gate.MaxRange;
+            has |= gate.Duration.HasValue || gate.Radius.HasValue || gate.MaxRange.HasValue;
+        }
+
+        if (modifiers.TryGetValue("necromancer", out ModifierDefinition necromancer) && necromancer.MaxActivations.HasValue)
+        {
+            powers.NecromancerMaxRaises = necromancer.MaxActivations.Value;
             has = true;
         }
 
@@ -3640,53 +3955,59 @@ internal static class CreatureModifierManager
 
         if (modifiers.TryGetValue("exposed", out ModifierDefinition exposed))
         {
-            if (exposed.ProcChance.HasValue) { powers.ExposedProcChance = Mathf.Clamp01(exposed.ProcChance.Value); has = true; }
-            if (exposed.Duration.HasValue) { powers.ExposedDuration = ResolvePlayerDebuffDuration(exposed.Duration, PlayerDebuffDuration); has = true; }
+            if (exposed.Duration.HasValue) { powers.ExposedDuration = ResolvePlayerDebuffDuration(exposed.Duration, ExposedDefaultDuration); has = true; }
         }
 
         if (modifiers.TryGetValue("weakened", out ModifierDefinition weakened))
         {
-            if (weakened.ProcChance.HasValue) { powers.WeakenedProcChance = Mathf.Clamp01(weakened.ProcChance.Value); has = true; }
-            if (weakened.Duration.HasValue) { powers.WeakenedDuration = ResolvePlayerDebuffDuration(weakened.Duration, PlayerDebuffDuration); has = true; }
+            if (weakened.Duration.HasValue) { powers.WeakenedDuration = ResolvePlayerDebuffDuration(weakened.Duration, WeakenedDefaultDuration); has = true; }
         }
 
         if (modifiers.TryGetValue("withered", out ModifierDefinition withered))
         {
-            if (withered.ProcChance.HasValue) { powers.WitheredProcChance = Mathf.Clamp01(withered.ProcChance.Value); has = true; }
-            if (withered.Duration.HasValue) { powers.WitheredDuration = ResolvePlayerDebuffDuration(withered.Duration, PlayerDebuffDuration); has = true; }
+            if (withered.Duration.HasValue) { powers.WitheredDuration = ResolvePlayerDebuffDuration(withered.Duration, WitheredDefaultDuration); has = true; }
         }
 
         if (modifiers.TryGetValue("crippling", out ModifierDefinition crippling))
         {
             if (crippling.SecondaryPower.HasValue) { powers.CripplingJump = Mathf.Clamp01(crippling.SecondaryPower.Value); has = true; }
-            if (crippling.ProcChance.HasValue) { powers.CripplingProcChance = Mathf.Clamp01(crippling.ProcChance.Value); has = true; }
-            if (crippling.Duration.HasValue) { powers.CripplingDuration = ResolvePlayerDebuffDuration(crippling.Duration, ControlDebuffDuration); has = true; }
+            if (crippling.Duration.HasValue) { powers.CripplingDuration = ResolvePlayerDebuffDuration(crippling.Duration, CripplingDefaultDuration); has = true; }
         }
 
         if (modifiers.TryGetValue("disruptive", out ModifierDefinition disruptive))
         {
             if (disruptive.SecondaryPower.HasValue) { powers.DisruptiveEitr = Mathf.Clamp01(disruptive.SecondaryPower.Value); has = true; }
-            if (disruptive.ProcChance.HasValue) { powers.DisruptiveProcChance = Mathf.Clamp01(disruptive.ProcChance.Value); has = true; }
-            if (disruptive.Duration.HasValue) { powers.DisruptiveDuration = ResolvePlayerDebuffDuration(disruptive.Duration, ControlDebuffDuration); has = true; }
+            if (disruptive.Duration.HasValue) { powers.DisruptiveDuration = ResolvePlayerDebuffDuration(disruptive.Duration, DisruptiveDefaultDuration); has = true; }
         }
 
         if (modifiers.TryGetValue("reflection", out ModifierDefinition reflection) && reflection.ProcChance.HasValue)
         {
-            powers.ReflectionProcChance = ResolvePlayerDebuffProcChance(reflection.ProcChance, ReflectionDefaultProcChance);
+            powers.ReflectionProcChance = Mathf.Clamp01(reflection.ProcChance.Value);
             has = true;
         }
 
         if (modifiers.TryGetValue("adrenalineDrain", out ModifierDefinition adrenalineDrain))
         {
             if (adrenalineDrain.SecondaryPower.HasValue) { powers.AdrenalineDrainGainReduction = Mathf.Clamp01(adrenalineDrain.SecondaryPower.Value); has = true; }
-            if (adrenalineDrain.ProcChance.HasValue) { powers.AdrenalineDrainProcChance = Mathf.Clamp01(adrenalineDrain.ProcChance.Value); has = true; }
             if (adrenalineDrain.Duration.HasValue) { powers.AdrenalineDrainDuration = ResolvePlayerDebuffDuration(adrenalineDrain.Duration, AdrenalineDrainDefaultDuration); has = true; }
+        }
+
+        if (modifiers.TryGetValue("disorienting", out ModifierDefinition disorienting) && disorienting.Duration.HasValue)
+        {
+            powers.DisorientingDuration = ResolvePlayerDebuffDuration(disorienting.Duration, DisorientingDefaultDuration);
+            has = true;
+        }
+
+        if (modifiers.TryGetValue("blinding", out ModifierDefinition blind))
+        {
+            if (blind.Duration.HasValue) powers.BlindingDuration = ResolvePlayerDebuffDuration(blind.Duration, BlindingDefaultDuration);
+            has |= blind.Duration.HasValue;
         }
 
         if (modifiers.TryGetValue("corrosive", out ModifierDefinition corrosive))
         {
-            if (corrosive.ProcChance.HasValue) { powers.CorrosiveProcChance = Mathf.Clamp01(corrosive.ProcChance.Value); has = true; }
-            if (corrosive.Duration.HasValue) { powers.CorrosiveDuration = ResolvePlayerDebuffDuration(corrosive.Duration, PlayerDebuffDuration); has = true; }
+            if (corrosive.SecondaryPower.HasValue) { powers.CorrosionPerSecond = Mathf.Clamp01(corrosive.SecondaryPower.Value); has = true; }
+            if (corrosive.Duration.HasValue) { powers.CorrosiveDuration = ResolvePlayerDebuffDuration(corrosive.Duration, CorrosiveDefaultDuration); has = true; }
         }
 
         if (modifiers.TryGetValue("reaping", out ModifierDefinition reaping))
@@ -3955,7 +4276,7 @@ internal static class CreatureModifierManager
 
         if (procced)
         {
-            NeutralizeVortexProjectileHit(hit);
+            NeutralizeBlockedHit(hit);
             context.Projectile.m_hitEffects = SuppressedProjectileHitEffects;
             context.HitEffectsSuppressed = true;
         }
@@ -4080,17 +4401,17 @@ internal static class CreatureModifierManager
             return true;
         }
 
-        DamageSnapshot incoming = DamageSnapshot.From(hit.m_damage);
         Character attacker = hit.GetAttacker();
         bool targetHasModifiers = HasAnyActiveModifier(target);
-        if (targetHasModifiers && TryApplyVortexProjectileIgnore(target, hit))
+        if (targetHasModifiers && CreatureSoulbound.IsCombatHit(hit) && CreatureSoulbound.Absorb(target))
         {
+            NeutralizeBlockedHit(hit);
             return false;
         }
 
-        if (targetHasModifiers)
+        if (targetHasModifiers && TryApplyVortexProjectileIgnore(target, hit))
         {
-            ApplyAdaptiveReduction(target, hit, incoming);
+            return false;
         }
 
         bool attackerHasModifiers = attacker != null && HasAnyActiveModifier(attacker);
@@ -4105,14 +4426,14 @@ internal static class CreatureModifierManager
             hit.m_damage.Modify(1f + reapingDamageBonus);
         }
 
-        if (attackerHasModifiers && TryGetEnragedBonus(attacker!, out float bonus))
-        {
-            hit.m_damage.Modify(1f + bonus);
-        }
-
         if (attackerHasModifiers)
         {
+            if (TryGetModifierPower(attacker!, ModifierMask.Overwhelming, OverwhelmingKey, OverwhelmingDefault, out float power))
+                ScaleWoundedHit(hit, attacker!.GetHealthPercentage(), power);
             ApplyOutgoingModifierEffects(attacker!, target, hit);
+            // Conversion and Spirit use the original hit, before the physical-only bonus.
+            if (TryGetEnragedBonus(attacker!, out float bonus))
+                ScaleCombatPhysical(ref hit.m_damage, 1f + bonus);
         }
 
         if (attacker is Player playerAttacker)
@@ -4125,17 +4446,19 @@ internal static class CreatureModifierManager
             ApplyPlayerIncomingDebuffs(playerTarget, hit);
         }
 
-        if (targetHasModifiers && TryGetArmoredReduction(target, out float reduction))
-        {
-            hit.m_damage.Modify(1f - reduction);
-        }
-
         if (targetHasModifiers)
         {
+            if (TryGetArmoredReduction(target, out float reduction))
+                ApplyArmored(ref hit.m_damage, reduction);
+            if (TryGetModifierPower(target, ModifierMask.Defiant, DefiantKey, DefiantDefault, out float power))
+                ScaleWoundedHit(hit, target.GetHealthPercentage(), -Mathf.Min(0.9f, power));
+            if (TryGetModifierPower(target, ModifierMask.Adaptive, AdaptivePowerKey, AdaptiveDefaultPower, out float adaptive) &&
+                TryGetZdo(target, out ZDO zdo))
+                ApplyAdaptive(hit, zdo, adaptive, GetNetworkTimeSeconds());
+
             if (hit.GetTotalDamage() > 0.1f)
             {
                 QueueReflectionDamage(target, attacker, hit);
-                StoreAdaptiveMemory(target, incoming);
             }
 
             ApplyIncomingControlImmunities(target, hit);
@@ -4143,6 +4466,12 @@ internal static class CreatureModifierManager
 
         return true;
     }
+
+    private static void ScaleWoundedHit(HitData hit, float fraction, float signedPower) =>
+        hit.m_damage.Modify(1f + signedPower * MissingHealth(fraction));
+
+    internal static float MissingHealth(float fraction) =>
+        float.IsNaN(fraction) || float.IsInfinity(fraction) ? 0f : 1f - Mathf.Clamp01(fraction);
 
     private static void ApplyIncomingControlImmunities(Character target, HitData hit)
     {
@@ -4154,6 +4483,8 @@ internal static class CreatureModifierManager
         ModifierMask mask = GetStoredModifierMask(zdo);
         if (HasModifier(mask, ModifierMask.Unflinching))
         {
+            if (hit.m_staggerMultiplier > 0f && ReferenceEquals(CurrentRpcDamageContext.Hit, hit))
+                CurrentRpcDamageContext.StaggerSuppressed = true;
             hit.m_staggerMultiplier = 0f;
         }
 
@@ -4161,6 +4492,26 @@ internal static class CreatureModifierManager
         {
             hit.m_pushForce = 0f;
         }
+    }
+
+    internal static void ShowSuppressedStagger(Character target, HitData hit)
+    {
+        ref var context = ref CurrentRpcDamageContext;
+        if (context.StaggerSuppressed && ReferenceEquals(context.Target, target) && ReferenceEquals(context.Hit, hit) &&
+            target.m_staggerDamageFactor > 0f && hit.m_staggerMultiplier == 0f &&
+            hit.m_damage.GetTotalStaggerDamage() > 0f && TryGetZdo(target, out var zdo))
+        {
+            Vector3 center = target.GetCenterPoint();
+            var point = (hit.m_point - center).sqrMagnitude <= 36f ? hit.m_point : center;
+            CreatureCombatEffects.EmitOwned(CreatureModifierFx.Stage.Unflinching, zdo, point);
+        }
+    }
+
+    internal static void ShowSuppressedParry(Character attacker, Humanoid blocker)
+    {
+        if (ReferenceEquals(CurrentRpcDamageContext.ParryImmuneAttacker, attacker) &&
+            ReferenceEquals(CurrentRpcDamageContext.Target, blocker) && !attacker.m_staggerWhenBlocked)
+            CreatureCombatEffects.EmitParry(blocker, attacker);
     }
 
     private static void QueueReflectionDamage(Character target, Character? attacker, HitData hit)
@@ -4226,12 +4577,13 @@ internal static class CreatureModifierManager
             return false;
         }
 
-        PlayVortexHitEffects(target, hit.m_point);
-        NeutralizeVortexProjectileHit(hit);
+        try { PlayVortexHitEffects(target, hit.m_point); }
+        catch (Exception e) { CreatureManagerPlugin.Log.LogWarning($"Vortex effects skipped: {e.Message}"); }
+        NeutralizeBlockedHit(hit);
         return true;
     }
 
-    private static void NeutralizeVortexProjectileHit(HitData hit)
+    private static void NeutralizeBlockedHit(HitData hit)
     {
         hit.m_damage.Modify(0f);
         hit.m_pushForce = 0f;
@@ -4278,7 +4630,7 @@ internal static class CreatureModifierManager
             }
         }
 
-        PlayVortexHitEffectsLocal(position, targetId, target.transform);
+        CreatureCombatEffects.Show(CreatureModifierFx.Stage.Vortex, targetId, position);
     }
 
     private static void RPC_VortexHitEffectRequest(long sender, ZPackage package)
@@ -4376,7 +4728,7 @@ internal static class CreatureModifierManager
         {
             Vector3 position = package.ReadVector3();
             ZDOID targetId = package.ReadZDOID();
-            PlayVortexHitEffectsLocal(position, targetId);
+            CreatureCombatEffects.Show(CreatureModifierFx.Stage.Vortex, targetId, position);
         }
         catch (Exception ex)
         {
@@ -4395,31 +4747,12 @@ internal static class CreatureModifierManager
         {
             Vector3 position = package.ReadVector3();
             Vector3 direction = package.ReadVector3();
-            PlayReflectionEffectsLocal(position, direction);
+            ZDOID source = package.GetPos() == package.Size() ? ZDOID.None : package.ReadZDOID();
+            CreatureCombatEffects.Show(CreatureModifierFx.Stage.Reflection, source, position, direction);
         }
         catch (Exception ex)
         {
             CreatureManagerPlugin.Log.LogWarning($"Failed to play Reflection effects: {ex.Message}");
-        }
-    }
-
-    private static void RPC_BlinkEffect(long sender, ZPackage package)
-    {
-        if (!IsTrustedServerRpc(sender))
-        {
-            return;
-        }
-
-        try
-        {
-            Vector3 position = package.ReadVector3();
-            // Preserve the RPC layout, but never instantiate a name sent by older peers.
-            package.ReadString();
-            PlayBlinkStartEffectLocal(position);
-        }
-        catch (Exception ex)
-        {
-            CreatureManagerPlugin.Log.LogWarning($"Failed to play Blink start effect: {ex.Message}");
         }
     }
 
@@ -4433,7 +4766,8 @@ internal static class CreatureModifierManager
         try
         {
             Vector3 position = package.ReadVector3();
-            PlayDeathwardTriggerEffectsLocal(position);
+            ZDOID source = package.GetPos() == package.Size() ? ZDOID.None : package.ReadZDOID();
+            CreatureCombatEffects.Show(CreatureModifierFx.Stage.Deathward, source, position);
         }
         catch (Exception ex)
         {
@@ -4462,17 +4796,22 @@ internal static class CreatureModifierManager
         }
     }
 
-    private static void PlayDeathwardTriggerEffects(Vector3 position)
+    private static void PlayDeathwardTriggerEffects(ZDO source, Vector3 position)
     {
-        if (ZNet.instance != null && ZNet.instance.IsServer() && ZRoutedRpc.instance != null)
+        // A failed cosmetic send must never roll back a committed Deathward save.
+        try
         {
-            ZPackage package = new();
-            package.Write(position);
-            ZRoutedRpc.instance.InvokeRoutedRPC(ZRoutedRpc.Everybody, DeathwardEffectRpc, package);
-            return;
+            if (ZNet.instance != null && ZNet.instance.IsServer() && ZRoutedRpc.instance != null)
+            {
+                ZPackage package = new();
+                package.Write(position);
+                package.Write(source.m_uid);
+                ZRoutedRpc.instance.InvokeRoutedRPC(ZRoutedRpc.Everybody, DeathwardEffectRpc, package);
+                return;
+            }
+            CreatureCombatEffects.EmitOwned(CreatureModifierFx.Stage.Deathward, source, position);
         }
-
-        PlayDeathwardTriggerEffectsLocal(position, networked: true);
+        catch (Exception e) { CreatureManagerPlugin.Log.LogWarning($"Cannot send Deathward feedback: {e.Message}"); }
     }
 
     private static void BroadcastReapingFeedback(Character character, bool scaleChanged)
@@ -4491,21 +4830,7 @@ internal static class CreatureModifierManager
             return;
         }
 
-        ApplyReapingFeedbackLocal(position, characterId, scaleChanged, scale, networked: true);
-    }
-
-    private static void PlayBlinkStartEffect(Vector3 position)
-    {
-        if (ZNet.instance != null && ZNet.instance.IsServer() && ZRoutedRpc.instance != null)
-        {
-            ZPackage package = new();
-            package.Write(position);
-            package.Write(BlinkDefaultStartEffect);
-            ZRoutedRpc.instance.InvokeRoutedRPC(ZRoutedRpc.Everybody, BlinkEffectRpc, package);
-            return;
-        }
-
-        PlayBlinkStartEffectLocal(position, networked: true);
+        ApplyReapingFeedbackLocal(position, characterId, scaleChanged, scale, CreatureLevelManager.GetValidView(character)?.GetZDO());
     }
 
     private static bool IsTrustedServerRpc(long sender)
@@ -4514,40 +4839,21 @@ internal static class CreatureModifierManager
                sender == ZRoutedRpc.instance.GetServerPeerID();
     }
 
-    private static void PlayVortexHitEffectsLocal(Vector3 position, ZDOID targetId, Transform? knownTarget = null)
-    {
-        if (ZNetScene.instance == null || !IsEffectWithinPlaybackRange(position))
-        {
-            return;
-        }
 
-        Transform? parent = knownTarget;
-        if (parent == null && targetId != ZDOID.None)
-        {
-            GameObject instance = ZNetScene.instance.FindInstance(targetId);
-            parent = instance != null ? instance.transform : null;
-        }
-
-        foreach (string prefabName in VortexHitEffectPrefabNames)
-        {
-            GameObject prefab = ZNetScene.instance.GetPrefab(prefabName);
-            if (prefab != null)
-            {
-                GameObject effect = InstantiateModifierEffect(prefab, prefabName, position, Quaternion.identity);
-                if (parent != null)
-                {
-                    effect.transform.SetParent(parent, true);
-                }
-            }
-        }
-    }
-
-    private static void PlayReflectionEffects(ZDO source, ZDO target)
+    private static void PlayReflectionEffects(ZDO source, ZDO target, Vector3 contact)
     {
         Vector3 position = TryFindCharacter(source.m_uid, out Character sourceCharacter)
             ? sourceCharacter.GetCenterPoint() : source.GetPosition() + Vector3.up;
         Vector3 targetPosition = TryFindCharacter(target.m_uid, out Character targetCharacter)
             ? targetCharacter.GetCenterPoint() : target.GetPosition() + Vector3.up;
+        // Bound owner-supplied visuals even when the server has neither character loaded.
+        // Missing or stale contacts fall back to the attacker's side of the body on each client.
+        if (IsFinite(contact) && contact != Vector3.zero &&
+            (contact - position).sqrMagnitude <= 16f * 16f &&
+            (contact - targetPosition).sqrMagnitude is > .001f and <= 12f * 12f)
+        {
+            position = contact;
+        }
         Vector3 direction = targetPosition - position;
         if (direction.sqrMagnitude <= 0.001f)
         {
@@ -4559,58 +4865,21 @@ internal static class CreatureModifierManager
             ZPackage package = new();
             package.Write(position);
             package.Write(direction);
+            package.Write(source.m_uid);
             ZRoutedRpc.instance.InvokeRoutedRPC(ZRoutedRpc.Everybody, ReflectionEffectRpc, package);
             return;
         }
 
-        PlayReflectionEffectsLocal(position, direction);
+        CreatureCombatEffects.Show(CreatureModifierFx.Stage.Reflection, source.m_uid, position, direction);
     }
 
-    private static void PlayReflectionEffectsLocal(Vector3 position, Vector3 direction)
-    {
-        if (ZNetScene.instance == null || !IsEffectWithinPlaybackRange(position))
-        {
-            return;
-        }
-
-        Quaternion rotation = direction.sqrMagnitude > 0.001f
-            ? Quaternion.LookRotation(direction.normalized, Vector3.up)
-            : Quaternion.identity;
-        foreach (string prefabName in ReflectionEffectPrefabNames)
-        {
-            GameObject prefab = ZNetScene.instance.GetPrefab(prefabName);
-            if (prefab != null)
-            {
-                InstantiateModifierEffect(prefab, prefabName, position, rotation);
-            }
-        }
-    }
-
-    private static void PlayBlinkStartEffectLocal(Vector3 position, bool networked = false)
-    {
-        if (ZNetScene.instance == null || !IsEffectWithinPlaybackRange(position))
-        {
-            return;
-        }
-
-        GameObject prefab = ZNetScene.instance.GetPrefab(BlinkDefaultStartEffect);
-        if (prefab != null)
-        {
-            InstantiateModifierEffect(prefab, BlinkDefaultStartEffect, position, Quaternion.identity, networked);
-        }
-    }
-
-    private static void PlayDeathwardTriggerEffectsLocal(Vector3 position, bool networked = false)
-    {
-        PlayFixedTriggerEffectLocal(position, DeathwardTriggerEffectPrefab, MissingDeathwardEffectPrefabs, "Deathward", networked);
-    }
 
     private static void ApplyReapingFeedbackLocal(
         Vector3 position,
         ZDOID characterId,
         bool scaleChanged,
         Vector3 scale,
-        bool networked = false)
+        ZDO? ownerSource = null)
     {
         if (scaleChanged && ZNetScene.instance != null)
         {
@@ -4622,7 +4891,8 @@ internal static class CreatureModifierManager
             }
         }
 
-        PlayFixedTriggerEffectLocal(position, ReapingTriggerEffectPrefab, MissingReapingEffectPrefabs, "Reaping", networked);
+        if (ownerSource != null) CreatureCombatEffects.EmitOwned(CreatureModifierFx.Stage.Reaping, ownerSource, position);
+        else CreatureCombatEffects.Show(CreatureModifierFx.Stage.Reaping, characterId, position);
     }
 
     private static void ScheduleReapingPhysicsSync()
@@ -4668,158 +4938,84 @@ internal static class CreatureModifierManager
         }
     }
 
-    private static void PlayFixedTriggerEffectLocal(
-        Vector3 position,
-        string prefabName,
-        HashSet<string> missingPrefabs,
-        string effectOwner,
-        bool networked = false)
+
+    private static void ScaleCombatPhysical(ref HitData.DamageTypes damage, float multiplier)
     {
-        if (ZNetScene.instance == null || !IsEffectWithinPlaybackRange(position))
+        damage.m_blunt *= multiplier;
+        damage.m_slash *= multiplier;
+        damage.m_pierce *= multiplier;
+    }
+
+    private static void ApplyArmored(ref HitData.DamageTypes damage, float reduction)
+    {
+        float multiplier = 1f - reduction;
+        ScaleCombatPhysical(ref damage, multiplier);
+        damage.m_chop *= multiplier;
+        damage.m_pickaxe *= multiplier;
+    }
+
+    private static AdaptiveDamageType StrongestElement(in HitData.DamageTypes damage)
+    {
+        AdaptiveDamageType type = AdaptiveDamageType.None;
+        float largest = 0f;
+        Consider(damage.m_fire, AdaptiveDamageType.Fire);
+        Consider(damage.m_frost, AdaptiveDamageType.Frost);
+        Consider(damage.m_lightning, AdaptiveDamageType.Lightning);
+        Consider(damage.m_poison, AdaptiveDamageType.Poison);
+        Consider(damage.m_spirit, AdaptiveDamageType.Spirit);
+        return type;
+
+        void Consider(float amount, AdaptiveDamageType element)
         {
+            if (amount > largest)
+            {
+                largest = amount;
+                type = element;
+            }
+        }
+    }
+
+    internal static AdaptiveDamageType GetAdaptiveMemory(ZDO zdo, out float fraction)
+    {
+        float remaining = zdo.GetFloat(AdaptiveUntilKey) - GetNetworkTimeSeconds();
+        AdaptiveDamageType element = RememberedElement(zdo, remaining);
+        fraction = element == AdaptiveDamageType.None ? 0f : Mathf.Clamp01(remaining / AdaptiveDuration);
+        return element;
+    }
+
+    private static AdaptiveDamageType RememberedElement(ZDO zdo, float remaining)
+    {
+        // Physical IDs still have meaning to Chameleon's visuals, but old memories cannot block a new element.
+        if (remaining <= 0f) return AdaptiveDamageType.None;
+        var type = (AdaptiveDamageType)zdo.GetInt(AdaptiveTypeKey);
+        return type is >= AdaptiveDamageType.Fire and <= AdaptiveDamageType.Spirit ? type : AdaptiveDamageType.None;
+    }
+
+    private static void ApplyAdaptive(HitData hit, ZDO zdo, float power, float now)
+    {
+        AdaptiveDamageType memory = RememberedElement(zdo, zdo.GetFloat(AdaptiveUntilKey) - now);
+        if (memory == AdaptiveDamageType.None)
+        {
+            AdaptiveDamageType element = StrongestElement(in hit.m_damage);
+            if (element == AdaptiveDamageType.None || hit.GetTotalDamage() <= 0.1f) return;
+            zdo.Set(AdaptiveTypeKey, (int)element);
+            zdo.Set(AdaptiveUntilKey, now + AdaptiveDuration);
             return;
         }
 
-        GameObject prefab = ZNetScene.instance.GetPrefab(prefabName);
-        if (prefab != null)
+        // Match the remembered component even when a different element now dominates.
+        float multiplier = 1f - power;
+        switch (memory)
         {
-            InstantiateModifierEffect(prefab, prefabName, position, Quaternion.identity, networked);
-        }
-        else if (missingPrefabs.Add(prefabName))
-        {
-            CreatureManagerPlugin.Log.LogWarning($"{effectOwner} trigger effect prefab '{prefabName}' was not found.");
-        }
-    }
-
-    private static GameObject InstantiateModifierEffect(
-        GameObject prefab, string prefabName, Vector3 position, Quaternion rotation, bool networked = false)
-    {
-        // These vanilla feedback prefabs are cosmetic. RPC recipients need local copies;
-        // direct client-owner feedback still needs one networked copy to reach other peers.
-        // Other prefabs may own gameplay/TTL logic; Blink uses only its fixed default.
-        // removing their ZNetView would change their authority and must not be implicit.
-        bool cosmetic = prefabName == BlinkDefaultStartEffect ||
-                         prefabName == DeathwardTriggerEffectPrefab ||
-                         prefabName == ReapingTriggerEffectPrefab ||
-                         Array.IndexOf(VortexHitEffectPrefabNames, prefabName) >= 0 ||
-                         Array.IndexOf(ReflectionEffectPrefabNames, prefabName) >= 0;
-        if (!cosmetic)
-        {
-            return UnityEngine.Object.Instantiate(prefab, position, rotation);
-        }
-
-        GameObject effect;
-        bool previousForceDisableInit = ZNetView.m_forceDisableInit;
-        try
-        {
-            // Suppress registration before Awake, not by removing an already registered view.
-            ZNetView.m_forceDisableInit = previousForceDisableInit || !networked;
-            effect = UnityEngine.Object.Instantiate(prefab, position, rotation);
-        }
-        finally
-        {
-            ZNetView.m_forceDisableInit = previousForceDisableInit;
-        }
-
-        // StaffShield Hit/Break have a three-second timer that does not start in Awake.
-        // After the suppressed view is removed, TimedDestruction performs local cleanup.
-        TimedDestruction? lifetime = effect.GetComponent<TimedDestruction>();
-        if (lifetime != null && !lifetime.m_triggerOnAwake)
-        {
-            lifetime.Trigger();
-        }
-
-        return effect;
-    }
-
-    private static bool IsEffectWithinPlaybackRange(Vector3 position)
-    {
-        Player? player = Player.m_localPlayer;
-        if (player == null)
-        {
-            return false;
-        }
-
-        Vector3 difference = player.transform.position - position;
-        return difference.sqrMagnitude <= EffectPlaybackRange * EffectPlaybackRange;
-    }
-
-    private static void ApplyAdaptiveReduction(Character target, HitData hit, DamageSnapshot incoming)
-    {
-        AdaptiveDamageType type = incoming.DominantType();
-        if (type == AdaptiveDamageType.None ||
-            !TryGetModifierPower(target, ModifierMask.Adaptive, AdaptivePowerKey, AdaptiveDefaultPower, out float power) ||
-            !TryGetZdo(target, out ZDO zdo) ||
-            zdo.GetFloat(AdaptiveUntilKey, 0f) <= GetNetworkTimeSeconds() ||
-            zdo.GetInt(AdaptiveTypeKey, 0) != (int)type)
-        {
-            return;
-        }
-
-        ScaleDamageType(ref hit.m_damage, type, 1f - power);
-    }
-
-    private static void StoreAdaptiveMemory(Character target, DamageSnapshot incoming)
-    {
-        AdaptiveDamageType type = incoming.DominantType();
-        if (type == AdaptiveDamageType.None ||
-            !TryGetModifierPower(target, ModifierMask.Adaptive, AdaptivePowerKey, AdaptiveDefaultPower, out _) ||
-            !TryGetZdo(target, out ZDO zdo))
-        {
-            return;
-        }
-
-        float now = GetNetworkTimeSeconds();
-        if (zdo.GetInt(AdaptiveTypeKey, 0) != (int)AdaptiveDamageType.None &&
-            zdo.GetFloat(AdaptiveUntilKey, 0f) > now)
-        {
-            return;
-        }
-
-        zdo.Set(AdaptiveTypeKey, (int)type);
-        zdo.Set(AdaptiveUntilKey, now + AdaptiveDuration);
-    }
-
-    private static void ScaleDamageType(ref HitData.DamageTypes damage, AdaptiveDamageType type, float multiplier)
-    {
-        multiplier = Mathf.Clamp01(multiplier);
-        switch (type)
-        {
-            case AdaptiveDamageType.Physical:
-                damage.m_damage *= multiplier;
-                break;
-            case AdaptiveDamageType.Blunt:
-                damage.m_blunt *= multiplier;
-                break;
-            case AdaptiveDamageType.Slash:
-                damage.m_slash *= multiplier;
-                break;
-            case AdaptiveDamageType.Pierce:
-                damage.m_pierce *= multiplier;
-                break;
-            case AdaptiveDamageType.Chop:
-                damage.m_chop *= multiplier;
-                break;
-            case AdaptiveDamageType.Pickaxe:
-                damage.m_pickaxe *= multiplier;
-                break;
-            case AdaptiveDamageType.Fire:
-                damage.m_fire *= multiplier;
-                break;
-            case AdaptiveDamageType.Frost:
-                damage.m_frost *= multiplier;
-                break;
-            case AdaptiveDamageType.Lightning:
-                damage.m_lightning *= multiplier;
-                break;
-            case AdaptiveDamageType.Poison:
-                damage.m_poison *= multiplier;
-                break;
-            case AdaptiveDamageType.Spirit:
-                damage.m_spirit *= multiplier;
-                break;
+            case AdaptiveDamageType.Fire: hit.m_damage.m_fire *= multiplier; break;
+            case AdaptiveDamageType.Frost: hit.m_damage.m_frost *= multiplier; break;
+            case AdaptiveDamageType.Lightning: hit.m_damage.m_lightning *= multiplier; break;
+            case AdaptiveDamageType.Poison: hit.m_damage.m_poison *= multiplier; break;
+            case AdaptiveDamageType.Spirit: hit.m_damage.m_spirit *= multiplier; break;
         }
     }
+
+    internal static bool IsBlamerFleeing(ZDO zdo) => zdo.GetBool(BlamerActiveKey, false) && HasBlamerKarmaRemaining(zdo);
 
     private static bool IsProjectileHit(HitData hit)
     {
@@ -4842,12 +5038,15 @@ internal static class CreatureModifierManager
         ZDOID targetId;
         long requestId;
         float amount;
+        Vector3 contact = default;
         try
         {
             sourceId = package.ReadZDOID();
             requestId = package.ReadLong();
             targetId = package.ReadZDOID();
             amount = package.ReadSingle();
+            // Optional visual hint from the hit owner. It never authorizes damage.
+            if (package.Size() - package.GetPos() == 3 * sizeof(float)) contact = package.ReadVector3();
         }
         catch
         {
@@ -4856,7 +5055,7 @@ internal static class CreatureModifierManager
 
         if (requestId <= 0 || !IsPositiveFinite(amount) ||
             !TryValidateReflectionRequest(sender, sourceId, targetId, amount,
-                out ZDO sourceZdo, out _, out float reflectionPower, out _))
+                out ZDO sourceZdo, out _, out _, out float reflectionPower, out _))
         {
             return;
         }
@@ -4890,7 +5089,8 @@ internal static class CreatureModifierManager
                     requestState,
                     pendingRequest,
                     authority,
-                    epoch));
+                    epoch,
+                    contact));
         }
         catch
         {
@@ -4908,7 +5108,8 @@ internal static class CreatureModifierManager
         ServerReflectionRequestState requestState,
         ReflectionPendingRequestKey pendingRequest,
         ZDOMan authority,
-        uint epoch)
+        uint epoch,
+        Vector3 contact)
     {
         float deadline = Time.realtimeSinceStartup + ReflectionHealthSyncTimeout;
         try
@@ -4927,7 +5128,7 @@ internal static class CreatureModifierManager
                 }
 
                 if (!TryValidateReflectionRequest(sender, sourceId, targetId, amount,
-                        out ZDO sourceZdo, out ZDO targetZdo, out float currentPower, out float procChance) ||
+                        out ZDO sourceZdo, out ZDO targetZdo, out Character sourcePrefab, out float currentPower, out float procChance) ||
                     currentPower != reflectionPower)
                 {
                     yield break;
@@ -4949,11 +5150,13 @@ internal static class CreatureModifierManager
                         yield break;
                     }
 
-                    PlayReflectionEffects(sourceZdo, targetZdo);
+                    int cap = CreatureLevelManager.GetReflectionDamageCap(sourceZdo, sourcePrefab);
+                    try { PlayReflectionEffects(sourceZdo, targetZdo, contact); }
+                    catch (Exception e) { CreatureManagerPlugin.Log.LogWarning($"Reflection effects skipped: {e.Message}"); }
                     // Consume the full observed health loss above before limiting the outgoing damage.
                     // Capping the request first would leave part of that loss available for another request.
                     ZRoutedRpc.instance.InvokeRoutedRPC(targetZdo.GetOwner(), targetId,
-                        ReflectionDamageRpc, sourceId, LimitReflectionDamage(amount));
+                        ReflectionDamageRpc, sourceId, LimitReflectionDamage(amount, cap));
                     yield break;
                 }
 
@@ -4967,10 +5170,11 @@ internal static class CreatureModifierManager
     }
 
     private static bool TryValidateReflectionRequest(long sender, ZDOID sourceId, ZDOID targetId, float amount,
-        out ZDO sourceZdo, out ZDO targetZdo, out float power, out float chance)
+        out ZDO sourceZdo, out ZDO targetZdo, out Character sourcePrefab, out float power, out float chance)
     {
         sourceZdo = null!;
         targetZdo = null!;
+        sourcePrefab = null!;
         power = chance = 0f;
         if (ZDOMan.instance == null || sourceId == ZDOID.None || targetId == ZDOID.None ||
             sourceId == targetId || sender == 0 || !IsPositiveFinite(amount)) return false;
@@ -4980,7 +5184,7 @@ internal static class CreatureModifierManager
             !IsModifierPeerAvailable(sender) || !IsModifierPeerAvailable(targetZdo.GetOwner()) ||
             !HasModifier(sourceZdo, ModifierMask.Reflection)) return false;
 
-        Character? sourcePrefab = GetCharacterPrefab(sourceZdo);
+        sourcePrefab = GetCharacterPrefab(sourceZdo)!;
         Character? targetPrefab = GetCharacterPrefab(targetZdo);
         if (sourcePrefab == null || sourcePrefab.IsPlayer() || targetPrefab == null ||
             !CreatureLevelManager.AllowsModifierEffects(sourceZdo, sourcePrefab.IsBoss(),
@@ -5019,7 +5223,7 @@ internal static class CreatureModifierManager
         return false;
     }
 
-    private static Character? GetCharacterPrefab(ZDO zdo)
+    internal static Character? GetCharacterPrefab(ZDO zdo)
     {
         GameObject? prefab = ZNetScene.instance != null ? ZNetScene.instance.GetPrefab(zdo.GetPrefab()) : null;
         return prefab != null ? prefab.GetComponent<Character>() : null;
@@ -5242,6 +5446,8 @@ internal static class CreatureModifierManager
             return;
         }
 
+        if (CreatureSoulbound.Absorb(target)) return;
+
         float exactDamage = Mathf.Min(amount, Mathf.Max(0f, target.GetHealth()));
         if (exactDamage > 0f)
         {
@@ -5273,7 +5479,6 @@ internal static class CreatureModifierManager
         if (hit != null)
         {
             PendingPlayerSpiritDamage.Remove(hit);
-            PendingVampiricDamage.Remove(hit);
             PendingReflectionDamage.Remove(hit);
             FinalDeathwardConsumedHits.Remove(hit);
             PendingVortexProjectileDecisions.Remove(hit);
@@ -5296,6 +5501,9 @@ internal static class CreatureModifierManager
         CurrentRpcDamageContext.ArmorPiercing = 0f;
     }
 
+    internal static float GetCustomAttackSpeed(Character actor) =>
+        TryGetModifierHotPathState(actor, ModifierMask.AttackSpeed, out var state) ? state.AttackSpeedFactor : 1f;
+
     internal static void ApplyAttackAnimationSpeed(CharacterAnimEvent animEvent)
     {
         if (animEvent == null ||
@@ -5303,7 +5511,8 @@ internal static class CreatureModifierManager
             animEvent.m_animator == null ||
             animEvent.m_character.IsPlayer() ||
             !animEvent.m_character.InAttack() ||
-            !TryGetModifierHotPathState(animEvent.m_character, ModifierMask.AttackSpeed, out ModifierHotPathState state))
+            !TryGetModifierHotPathState(animEvent.m_character, ModifierMask.AttackSpeed, out ModifierHotPathState state) ||
+            CreatureCombatApi.CustomAttackActive(animEvent.m_character))
         {
             return;
         }
@@ -5376,6 +5585,8 @@ internal static class CreatureModifierManager
         {
             unflinchingAttacker = attacker;
             originalStaggerWhenBlocked = attacker.m_staggerWhenBlocked;
+            if (originalStaggerWhenBlocked && CurrentRpcDamageContext.Target is Player)
+                CurrentRpcDamageContext.ParryImmuneAttacker = attacker;
             attacker.m_staggerWhenBlocked = false;
         }
 
@@ -5553,83 +5764,64 @@ internal static class CreatureModifierManager
 
     internal static void TryBlinkOnAttackStart(Humanoid humanoid, ItemDrop.ItemData weapon, bool started)
     {
-        if (humanoid == null)
-        {
-            return;
-        }
+        if (started && weapon?.m_shared?.m_aiTargetType == ItemDrop.ItemData.AiTarget.Enemy)
+            TryBlink(humanoid, null);
+    }
 
-        Character character = humanoid;
-        ZNetView? nview = character.m_nview;
-        if (character.IsPlayer() ||
-            nview == null ||
-            !nview.IsValid() ||
-            !nview.IsOwner() ||
-            !TryGetZdo(character, out ZDO zdo))
-        {
-            return;
-        }
-
-        ModifierMask mask = GetStoredModifierMask(zdo);
-        if (!HasModifier(mask, ModifierMask.Blink))
-        {
-            return;
-        }
-
-        if (!started || weapon?.m_shared?.m_aiTargetType != ItemDrop.ItemData.AiTarget.Enemy)
-        {
-            return;
-        }
-
-        if (character.IsTamed())
-        {
-            return;
-        }
-
-        if (!CreatureLevelManager.AllowsModifierEffects(character))
-        {
-            return;
-        }
-
-        if (IsBlinkAlertGraceActive(character, zdo))
-        {
-            return;
-        }
+    internal static bool TryBlink(Character character, Player? requestedTarget)
+    {
+        if (character == null || character.IsPlayer() ||
+            CreatureLevelManager.GetValidView(character) is not { } nview || !nview.IsOwner() ||
+            !TryGetZdo(character, out ZDO zdo) || !HasModifier(zdo, ModifierMask.Blink) ||
+            character.IsTamed() || !CreatureLevelManager.AllowsModifierEffects(character) ||
+            IsBlinkAlertGraceActive(character, zdo)) return false;
 
         float now = GetNetworkTimeSeconds();
         float nextTime = zdo.GetFloat(BlinkNextTimeKey, 0f);
-        if (nextTime > now)
-        {
-            return;
-        }
+        if (nextTime > now) return false;
 
         Player? target = TryGetBlinkTarget(character);
-        if (target == null)
-        {
-            return;
-        }
+        if (target == null || (requestedTarget != null && requestedTarget != target)) return false;
 
         float maxRange = ResolveBlinkMaxRange(zdo.GetFloat(BlinkMaxRangeKey, BlinkDefaultMaxRange));
         float distance = Utils.DistanceXZ(character.transform.position, target.transform.position);
-        if (maxRange <= 0f || distance > maxRange)
-        {
-            return;
-        }
+        if (!IsPositiveFinite(maxRange) || distance > maxRange) return false;
 
-        if (!TryGetBlinkDestination(character, target, out Vector3 destination))
-        {
-            return;
-        }
+        if (!(requestedTarget == null
+              ? TryGetBlinkDestination(character, target, out Vector3 destination)
+              : TryGetCustomBlinkDestination(character, target, out destination))) return false;
 
         float cooldown = ResolveBlinkCooldown(zdo.GetFloat(BlinkCooldownKey, BlinkDefaultCooldown));
         zdo.Set(BlinkNextTimeKey, now + cooldown);
         Vector3 origin = character.transform.position;
-        PlayBlinkStartEffect(origin);
         TeleportCharacter(character, destination, target.transform.position);
+        CreatureBlinkEffects.OnTeleported(zdo, origin, destination);
+        return true;
+    }
+
+    internal static bool CanRelayBlink(ZDO source, Vector3 origin, Vector3 destination)
+    {
+        if (!source.GetBool(AppliedKey) || !HasModifier(source, ModifierMask.Blink) ||
+            source.GetBool(ZDOVars.s_tamed) || source.GetBool(ZDOVars.s_dead) ||
+            !(source.GetFloat(ZDOVars.s_health, 1f) > 0f)) return false;
+        float range = ResolveBlinkMaxRange(source.GetFloat(BlinkMaxRangeKey, BlinkDefaultMaxRange));
+        if (!ValidBlinkPositions(source.GetPosition(), origin, destination, range)) return false;
+        Character? prefab = GetCharacterPrefab(source);
+        return prefab != null && !prefab.IsPlayer() &&
+               CreatureLevelManager.AllowsModifierEffects(source, prefab.IsBoss(), source.GetBool(KarmaEnforcerKey));
+    }
+
+    private static bool ValidBlinkPositions(Vector3 observed, Vector3 origin, Vector3 destination, float range)
+    {
+        // The server may observe the last pre-teleport update or the first post-teleport update.
+        return IsPositiveFinite(range) && IsFinite(origin) && IsFinite(destination) &&
+               Character.InInterior(origin) == Character.InInterior(destination) &&
+               Utils.DistanceXZ(origin, destination) <= range + BlinkDestinationRadius + .01f &&
+               ((observed - origin).sqrMagnitude <= 8f * 8f || (observed - destination).sqrMagnitude <= 8f * 8f);
     }
 
     private static bool IsBlinkAlertGraceActive(Character character, ZDO zdo)
     {
-        float gracePeriod = ResolveBlinkAlertGracePeriod();
         ZNetView? nview = character.m_nview;
         bool isOwner = nview != null && nview.IsValid() && nview.IsOwner();
         BaseAI? baseAI = character.GetBaseAI();
@@ -5641,7 +5833,7 @@ internal static class CreatureModifierManager
                 zdo.RemoveFloat(BlinkAlertStartTimeKey);
             }
 
-            return gracePeriod > 0f;
+            return true;
         }
 
         float now = GetNetworkTimeSeconds();
@@ -5649,19 +5841,14 @@ internal static class CreatureModifierManager
         {
             if (!isOwner)
             {
-                return gracePeriod > 0f;
+                return true;
             }
 
             alertStartTime = now;
             zdo.Set(BlinkAlertStartTimeKey, alertStartTime);
         }
 
-        return gracePeriod > 0f && now - alertStartTime < gracePeriod;
-    }
-
-    private static float ResolveBlinkAlertGracePeriod()
-    {
-        return Mathf.Clamp(CreatureManagerPlugin.BlinkAlertGracePeriod?.Value ?? 0f, 0f, 10f);
+        return now - alertStartTime < BlinkAlertGraceSeconds;
     }
 
     private static Player? TryGetBlinkTarget(Character character)
@@ -5916,7 +6103,7 @@ internal static class CreatureModifierManager
         }
     }
 
-    private static bool HasActiveUndodgeableModifier(Character? character)
+    internal static bool HasActiveUndodgeableModifier(Character? character)
     {
         return TryGetActiveUndodgeableModifier(character, out _);
     }
@@ -5990,6 +6177,38 @@ internal static class CreatureModifierManager
         }
 
         return CachedMonsterAiTargetField?.GetValue(monsterAI) as Character;
+    }
+
+    private static bool TryGetCustomBlinkDestination(Character character, Player target, out Vector3 destination)
+    {
+        destination = default;
+        Vector3 start = character.transform.position, center = target.transform.position;
+        if (!IsFinite(start) || !IsFinite(center) || Character.InInterior(start) != Character.InInterior(center))
+            return false;
+        var actorCollider = character.GetCollider();
+        var targetCollider = target.GetCollider();
+        if (actorCollider == null || !actorCollider.enabled || actorCollider.isTrigger ||
+            targetCollider == null || !targetCollider.enabled || targetCollider.isTrigger) return false;
+        Vector3 body = actorCollider.bounds.extents, other = targetCollider.bounds.extents;
+        if (!IsFinite(body) || !IsFinite(other) || body.y <= 0f || other.y <= 0f) return false;
+        Vector3 height = Vector3.up * Mathf.Min(body.y, other.y);
+        float clearance = Mathf.Max(body.x, body.z) + Mathf.Max(other.x, other.z) + .08f;
+        if (!(clearance > 0f && clearance <= BlinkDestinationRadius)) return false;
+        float inner = Mathf.Max(1.15f, clearance);
+        float radius = UnityEngine.Random.Range(inner, Mathf.Min(BlinkDestinationRadius, inner + .5f));
+        float angle = UnityEngine.Random.Range(0f, 2f * Mathf.PI);
+        // Reuse the capsule path, slope and floor checks outdoors too. A clipped destination
+        // behind a wall or inside the target is not a successful attack and spends no cooldown.
+        for (int i = 0; i < 4; i++, angle += Mathf.PI * .5f)
+        {
+            destination = center + new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * radius;
+            if (!TryConstrainDungeonBlink(character, start, center, ref destination)) continue;
+            float gap = Utils.DistanceXZ(center, destination);
+            if (gap >= clearance && gap <= BlinkDestinationRadius &&
+                !Physics.Linecast(destination + height, center + height, DungeonBlinkSolidMask,
+                    QueryTriggerInteraction.Ignore)) return true;
+        }
+        return false;
     }
 
     private static bool TryGetBlinkDestination(Character character, Player target, out Vector3 destination)
@@ -6098,12 +6317,12 @@ internal static class CreatureModifierManager
             }
         }
 
-        return IsFinite(destination) && Character.InInterior(destination) &&
+        return IsFinite(destination) && Character.InInterior(destination) == Character.InInterior(origin) &&
                Utils.DistanceXZ(origin, destination) >= DungeonBlinkMinimumDistance &&
                !Physics.CheckCapsule(end0, end1, checkRadius, mask, QueryTriggerInteraction.Ignore);
     }
 
-    private static bool TryGetBlinkCapsule(
+    internal static bool TryGetBlinkCapsule(
         CapsuleCollider capsule, Vector3 position, Quaternion rotation,
         out Vector3 point0, out Vector3 point1, out float radius)
     {
@@ -6170,33 +6389,33 @@ internal static class CreatureModifierManager
             hit.m_staggerMultiplier *= 1f + staggering;
         }
 
+        if (TryGetModifierPower(attacker, ModifierMask.Vampiric, VampiricPowerKey, VampiricDefaultPower, out float vampiric))
+        {
+            // Only this hit may heal. Later status ticks carry a different HitData.
+            CurrentRpcDamageContext.VampiricAttacker = attacker;
+            CurrentRpcDamageContext.VampiricPower = vampiric;
+        }
+
+        if (target is Player && TryGetModifierPower(attacker, ModifierMask.ArmorPiercing, ArmorPiercingPowerKey, ArmorPiercingDefaultPower, out float armorPiercing))
+        {
+            CurrentRpcDamageContext.ArmorPiercing = Mathf.Max(CurrentRpcDamageContext.ArmorPiercing, armorPiercing);
+        }
+
         bool hasFire = TryGetModifierPower(attacker, ModifierMask.Fire, FirePowerKey, FireDefaultPower, out float fire);
         bool hasFrost = TryGetModifierPower(attacker, ModifierMask.Frost, FrostPowerKey, FrostDefaultPower, out float frost);
         bool hasLightning = TryGetModifierPower(attacker, ModifierMask.Lightning, LightningPowerKey, LightningDefaultPower, out float lightning);
         bool hasSpirit = TryGetModifierPower(attacker, ModifierMask.Spirit, SpiritPowerKey, ElementalDefaultPower, out float spirit);
-        float? modifierSourceDamage = hasFire || hasFrost || hasLightning || hasSpirit
-            ? GetModifierSourceDamage(target, hit, totalDamage)
-            : null;
-        float addedDamageBasis = modifierSourceDamage.GetValueOrDefault();
 
-        if (hasFire)
+        // Both use the pre-conversion hit. Only Spirit discounts immune damage types.
+        float spiritDamage = hasSpirit ? GetModifierSourceDamage(target, hit, totalDamage) * spirit : 0f;
+        TryArmKnockback(attacker, target, hit, totalDamage);
+
+        if (hasFire || hasFrost || hasLightning)
         {
-            hit.m_damage.m_fire += addedDamageBasis * fire;
+            ConvertElementalDamage(ref hit.m_damage, fire, frost, lightning);
         }
-
-        if (hasFrost)
+        if (spiritDamage > 0f)
         {
-            hit.m_damage.m_frost += addedDamageBasis * frost;
-        }
-
-        if (hasLightning)
-        {
-            hit.m_damage.m_lightning += addedDamageBasis * lightning;
-        }
-
-        if (hasSpirit)
-        {
-            float spiritDamage = addedDamageBasis * spirit;
             if (target is Player)
             {
                 QueuePlayerSpiritDamage(hit, spiritDamage);
@@ -6206,24 +6425,41 @@ internal static class CreatureModifierManager
                 hit.m_damage.m_spirit += spiritDamage;
             }
         }
+    }
 
-        if (TryGetModifierPower(attacker, ModifierMask.Vampiric, VampiricPowerKey, VampiricDefaultPower, out float vampiric))
+    private static void ConvertElementalDamage(ref HitData.DamageTypes damage, float fire, float frost, float lightning)
+    {
+        int elements = (fire > 0f ? 1 : 0) + (frost > 0f ? 1 : 0) + (lightning > 0f ? 1 : 0);
+        if (elements == 0)
         {
-            // Queue only this direct hit; delayed status-effect ticks have no matching context.
-            PendingVampiricDamage[hit] = new VampiricDamageContext(attacker, target, vampiric);
+            return;
         }
 
-        if (target is Player && TryGetModifierPower(attacker, ModifierMask.ArmorPiercing, ArmorPiercingPowerKey, ArmorPiercingDefaultPower, out float armorPiercing))
-        {
-            CurrentRpcDamageContext.ArmorPiercing = Mathf.Max(CurrentRpcDamageContext.ArmorPiercing, armorPiercing);
-        }
+        // Split one conversion before vanilla applies resistance to the resulting damage types.
+        float bonusBase = TakeContribution(ref damage.m_blunt)
+                        + TakeContribution(ref damage.m_slash)
+                        + TakeContribution(ref damage.m_pierce)
+                        + TakeContribution(ref damage.m_fire)
+                        + TakeContribution(ref damage.m_frost)
+                        + TakeContribution(ref damage.m_lightning)
+                        + TakeContribution(ref damage.m_poison, 0.5f)
+                        + TakeContribution(ref damage.m_spirit, 0.5f);
+        float share = bonusBase * 0.5f / elements;
+        if (fire > 0f) damage.m_fire += share + bonusBase * fire;
+        if (frost > 0f) damage.m_frost += share + bonusBase * frost;
+        if (lightning > 0f) damage.m_lightning += share + bonusBase * lightning;
 
-        TryArmKnockback(attacker, target, hit, totalDamage, modifierSourceDamage);
+        static float TakeContribution(ref float amount, float weight = 1f)
+        {
+            float contribution = SanitizePositiveDamage(amount) * weight;
+            amount -= contribution * 0.5f;
+            return contribution;
+        }
     }
 
     private static float GetModifierSourceDamage(Character target, HitData hit, float totalDamage)
     {
-        HitData.DamageModifiers modifiers = target.GetDamageModifiers(target.GetWeakSpot(hit.m_weakSpot));
+        var modifiers = target.GetDamageModifiers(target.GetWeakSpot(hit.m_weakSpot));
         float excludedDamage =
             GetIgnoredModifierDamage(hit.m_damage.m_blunt, modifiers.m_blunt) +
             GetIgnoredModifierDamage(hit.m_damage.m_slash, modifiers.m_slash) +
@@ -6269,10 +6505,10 @@ internal static class CreatureModifierManager
             state.HealthBefore > 0f && target.GetHealth() < state.HealthBefore &&
             !IsVanillaDelayedDamageTick(target, hit))
         {
-            CreatureKarmaManager.RecordContribution(target, hit);
+            RecordContribution(target, hit);
         }
 
-        CompleteDirectDamage(target!, state.DirectDamage);
+        CompleteDirectDamage(target!, state.DirectDamage, ranOriginal && state.EligibleAtEntry, hit);
         if (!state.EligibleAtEntry || target == null || hit == null)
         {
             return;
@@ -6280,7 +6516,7 @@ internal static class CreatureModifierManager
 
         bool hasResolvedOriginalHit = GetResolvedOriginalPlayerHitDamage(target, hit) > 0.1f;
         TryApplyPendingPlayerSpiritDamage(target, hit, hasResolvedOriginalHit);
-        TryApplyPlayerDebuffModifiers(target, hit, hasResolvedOriginalHit);
+        TryApplyPlayerDebuffModifiers(target, hit, hasResolvedOriginalHit, ranOriginal);
     }
 
     internal static DirectDamageState BeginDirectDamage(Character target, HitData hit)
@@ -6292,13 +6528,17 @@ internal static class CreatureModifierManager
 
         Character? vampiricAttacker = null;
         float vampiricPower = 0f;
-        if (PendingVampiricDamage.TryGetValue(hit, out VampiricDamageContext vampiricContext))
+        float vampiricElementalDamage = 0f;
+        ref RpcDamageContext context = ref CurrentRpcDamageContext;
+        if (context.VampiricPower > 0f &&
+            ReferenceEquals(context.Target, target) && ReferenceEquals(context.Hit, hit))
         {
-            PendingVampiricDamage.Remove(hit);
-            if (ReferenceEquals(vampiricContext.Target, target) && vampiricContext.Attacker != null && vampiricContext.Power > 0f)
+            vampiricAttacker = context.VampiricAttacker;
+            vampiricPower = context.VampiricPower;
+            context.VampiricPower = 0f; // Only the original direct application may settle this hit.
+            if (context.VampiricElementalDamage > 0f && !CinematicsManager.IsPlaying())
             {
-                vampiricAttacker = vampiricContext.Attacker;
-                vampiricPower = vampiricContext.Power;
+                vampiricElementalDamage = context.VampiricElementalDamage;
             }
         }
 
@@ -6322,12 +6562,13 @@ internal static class CreatureModifierManager
         return new DirectDamageState(
             vampiricAttacker,
             vampiricPower,
+            vampiricElementalDamage,
             reflectionAttacker,
             reflectionPower,
             Mathf.Max(0f, target.GetHealth()));
     }
 
-    internal static void CompleteDirectDamage(Character target, DirectDamageState state)
+    internal static void CompleteDirectDamage(Character target, DirectDamageState state, bool allowElementalHealing, HitData? hit)
     {
         if (target == null || !state.IsValid)
         {
@@ -6336,29 +6577,27 @@ internal static class CreatureModifierManager
 
         float healthAfter = Mathf.Max(0f, target.GetHealth());
         float actualDamage = Mathf.Clamp(state.HealthBefore - healthAfter, 0f, state.HealthBefore);
-        if (actualDamage <= 0f)
-        {
-            return;
-        }
-
         if (state.HasVampiric && state.VampiricAttacker != null)
         {
-            state.VampiricAttacker.Heal(actualDamage * state.VampiricPower, true);
+            float healing = (actualDamage + (allowElementalHealing ? state.VampiricElementalDamage : 0f)) * state.VampiricPower;
+            if (healing > 0f) CreatureVampiricFeedback.Heal(state.VampiricAttacker, healing);
         }
 
-        if (state.HasReflection && state.ReflectionAttacker != null)
+        if (actualDamage > 0f && state.HasReflection && state.ReflectionAttacker != null)
         {
             SendExactReflectionDamage(
                 state.ReflectionAttacker,
                 target,
-                actualDamage * state.ReflectionPower);
+                actualDamage * state.ReflectionPower,
+                hit?.m_point ?? default);
         }
     }
 
     private static void SendExactReflectionDamage(
         Character target,
         Character source,
-        float amount)
+        float amount,
+        Vector3 contact)
     {
         if (target == null ||
             source == null ||
@@ -6388,33 +6627,24 @@ internal static class CreatureModifierManager
         package.Write(requestId);
         package.Write(targetId);
         package.Write(amount);
+        if (IsFinite(contact) && contact != Vector3.zero) package.Write(contact);
         ZRoutedRpc.instance.InvokeRoutedRPC(
             ZRoutedRpc.instance.GetServerPeerID(),
             ReflectionDamageRequestRpc,
             package);
     }
 
-    private static void TryArmKnockback(
-        Character attacker,
-        Character target,
-        HitData hit,
-        float totalDamage,
-        float? modifierSourceDamage)
+    private static void TryArmKnockback(Character attacker, Character target, HitData hit, float totalDamage)
     {
         if (target is not Player ||
             attacker == null ||
             attacker.IsPlayer() ||
             hit == null ||
-            totalDamage <= 0f ||
+            SanitizePositiveDamage(totalDamage) < KnockbackMinimumDamage ||
             !IsHostileAttacker(target, attacker) ||
             !TryGetZdo(attacker, out ZDO zdo) ||
             !HasModifier(zdo, ModifierMask.Knockback) ||
             !CreatureLevelManager.AllowsModifierEffects(attacker))
-        {
-            return;
-        }
-
-        if ((modifierSourceDamage ?? GetModifierSourceDamage(target, hit, totalDamage)) <= 0f)
         {
             return;
         }
@@ -6513,6 +6743,7 @@ internal static class CreatureModifierManager
         ServerKnockbackNextAllowedTimes[attackerId] =
             preciseNow + Mathf.Max(cooldown, KnockbackNetworkMinimumRequestInterval);
         attacker.m_nview.InvokeRPC(KnockbackCooldownRpc, nextReadyTime);
+        CreatureCombatEffects.EmitServer(CreatureModifierFx.Stage.Juggernaut, attackerId, target.GetCenterPoint());
     }
 
     private static void CommitAuthorizedKnockbackCooldown(Character attacker, long sender, float nextReadyTime)
@@ -6590,7 +6821,8 @@ internal static class CreatureModifierManager
     internal static void TryApplyPlayerDebuffModifiers(
         Character target,
         HitData hit,
-        bool hasResolvedOriginalHit)
+        bool hasResolvedOriginalHit,
+        bool ranOriginal)
     {
         if (!CreatureLevelManager.IsLevelSystemEnabled() ||
             target is not Player player ||
@@ -6601,19 +6833,65 @@ internal static class CreatureModifierManager
             return;
         }
 
-        Character attacker = hit.GetAttacker();
-        if (attacker == null || attacker.IsPlayer() || attacker.IsTamed())
-        {
+        if (!ReferenceEquals(player, Player.m_localPlayer) || player.IsDead() ||
+            CreatureLevelManager.GetValidView(player)?.IsOwner() != true)
             return;
+
+        Character attacker = hit.GetAttacker();
+        if (attacker == null || attacker.IsPlayer() || attacker.IsTamed() || !TryGetZdo(attacker, out ZDO source))
+            return;
+
+        ModifierMask afflictions = GetStoredModifierMask(source) & OnHitAfflictions;
+        if (afflictions == ModifierMask.None || !CreatureLevelManager.AllowsModifierEffects(attacker)) return;
+        RollOnHitAfflictions(player, source, afflictions, ranOriginal);
+    }
+
+    private static bool RollAffliction(ZDO source, ModifierMask afflictions, ModifierMask effect, string chanceKey)
+    {
+        if (!HasModifier(afflictions, effect)) return false;
+        // ZDO chances use percentages. Avoid the inclusive upper bound of Random.Range at 100%.
+        float chance = source.GetFloat(chanceKey, DefaultAfflictionProcChance * 100f);
+        return chance >= 100f || chance > 0f && UnityEngine.Random.Range(0f, 100f) < chance;
+    }
+
+    private static void RollOnHitAfflictions(Player player, ZDO source, ModifierMask afflictions, bool ranOriginal)
+    {
+        if (ranOriginal && RollAffliction(source, afflictions, ModifierMask.Disorienting, DisorientingChanceKey))
+        {
+            float duration = ResolvePlayerDebuffDuration(source.GetFloat(DisorientingDurationKey, DisorientingDefaultDuration), DisorientingDefaultDuration);
+            CreatureAfflictionStatus.TryApplyControl(player, CreatureAfflictionStatus.DisorientingHash, duration);
+        }
+        if (ranOriginal && RollAffliction(source, afflictions, ModifierMask.Blinding, BlindingChanceKey))
+        {
+            float range = Mathf.Clamp(source.GetFloat(BlindingRangeKey, CreatureAfflictionStatus.DefaultSight), 1f, 64f);
+            float duration = ResolvePlayerDebuffDuration(source.GetFloat(BlindingDurationKey, BlindingDefaultDuration), BlindingDefaultDuration);
+            CreatureAfflictionStatus.TryApplyControl(player, CreatureAfflictionStatus.BlindingHash, duration, range);
         }
 
-        TryApplyPlayerDebuff(attacker, player, ModifierMask.Exposed, ExposedChanceKey, ExposedPowerKey, ExposedDefaultPower, ExposedStatusHash, PlayerExposedPowerKey, PlayerExposedUntilKey, ExposedDurationKey, PlayerDebuffDuration, (state, value) => state.Exposed = value);
-        TryApplyPlayerDebuff(attacker, player, ModifierMask.Weakened, WeakenedChanceKey, WeakenedPowerKey, WeakenedDefaultPower, WeakenedStatusHash, PlayerWeakenedPowerKey, PlayerWeakenedUntilKey, WeakenedDurationKey, PlayerDebuffDuration, (state, value) => state.Weakened = value);
-        TryApplyPlayerDebuff(attacker, player, ModifierMask.Withered, WitheredChanceKey, WitheredPowerKey, WitheredDefaultPower, WitheredStatusHash, PlayerWitheredPowerKey, PlayerWitheredUntilKey, WitheredDurationKey, PlayerDebuffDuration, (state, value) => state.Withered = value);
-        TryApplySplitPlayerDebuff(attacker, player, ModifierMask.Crippling, CripplingChanceKey, CripplingPowerKey, CripplingDefaultPower, CripplingJumpPowerKey, CripplingDefaultPower, CripplingStatusHash, PlayerCripplingPowerKey, PlayerCripplingJumpPowerKey, PlayerCripplingUntilKey, CripplingDurationKey, ControlDebuffDuration, (state, value) => state.Crippling = value, (state, value) => state.CripplingJump = value);
-        TryApplySplitPlayerDebuff(attacker, player, ModifierMask.Disruptive, DisruptiveChanceKey, DisruptivePowerKey, DisruptiveDefaultPower, DisruptiveEitrPowerKey, DisruptiveDefaultPower, DisruptiveStatusHash, PlayerDisruptivePowerKey, PlayerDisruptiveEitrPowerKey, PlayerDisruptiveUntilKey, DisruptiveDurationKey, ControlDebuffDuration, (state, value) => state.Disruptive = value, (state, value) => state.DisruptiveEitr = value);
-        TryApplyPlayerDebuff(attacker, player, ModifierMask.Corrosive, CorrosiveChanceKey, CorrosivePowerKey, CorrosiveDefaultPower, CorrosiveStatusHash, PlayerCorrosivePowerKey, PlayerCorrosiveUntilKey, CorrosiveDurationKey, PlayerDebuffDuration, (state, value) => state.Corrosive = value);
-        TryDrainPlayerAdrenaline(attacker, player);
+        if (RollAffliction(source, afflictions, ModifierMask.Exposed, ExposedChanceKey))
+            TryApplyPlayerDebuff(source, player, ExposedPowerKey, ExposedDefaultPower, ExposedStatusHash,
+                PlayerExposedPowerKey, PlayerExposedUntilKey, ExposedDurationKey, ExposedDefaultDuration,
+                (state, value) => state.Exposed = value);
+        if (RollAffliction(source, afflictions, ModifierMask.Weakened, WeakenedChanceKey))
+            TryApplyPlayerDebuff(source, player, WeakenedPowerKey, WeakenedDefaultPower, WeakenedStatusHash,
+                PlayerWeakenedPowerKey, PlayerWeakenedUntilKey, WeakenedDurationKey, WeakenedDefaultDuration,
+                (state, value) => state.Weakened = value);
+        if (RollAffliction(source, afflictions, ModifierMask.Withered, WitheredChanceKey))
+            TryApplyPlayerDebuff(source, player, WitheredPowerKey, WitheredDefaultPower, WitheredStatusHash,
+                PlayerWitheredPowerKey, PlayerWitheredUntilKey, WitheredDurationKey, WitheredDefaultDuration,
+                (state, value) => state.Withered = value);
+        if (RollAffliction(source, afflictions, ModifierMask.Crippling, CripplingChanceKey))
+            TryApplySplitPlayerDebuff(source, player, CripplingPowerKey, CripplingDefaultPower, CripplingJumpPowerKey, CripplingDefaultPower, CripplingStatusHash,
+                PlayerCripplingPowerKey, PlayerCripplingJumpPowerKey, PlayerCripplingUntilKey, CripplingDurationKey, CripplingDefaultDuration,
+                (state, value) => state.Crippling = value, (state, value) => state.CripplingJump = value);
+        if (RollAffliction(source, afflictions, ModifierMask.Disruptive, DisruptiveChanceKey))
+            TryApplySplitPlayerDebuff(source, player, DisruptivePowerKey, DisruptiveDefaultPower, DisruptiveEitrPowerKey, DisruptiveDefaultEitrPower, DisruptiveStatusHash,
+                PlayerDisruptivePowerKey, PlayerDisruptiveEitrPowerKey, PlayerDisruptiveUntilKey, DisruptiveDurationKey, DisruptiveDefaultDuration,
+                (state, value) => state.Disruptive = value, (state, value) => state.DisruptiveEitr = value);
+        if (RollAffliction(source, afflictions, ModifierMask.Corrosive, CorrosiveChanceKey))
+            TryApplyCorrosive(source, player);
+        if (RollAffliction(source, afflictions, ModifierMask.AdrenalineDrain, AdrenalineDrainChanceKey))
+            TryDrainPlayerAdrenaline(source, player);
     }
 
     private static float GetResolvedOriginalPlayerHitDamage(Character target, HitData hit)
@@ -6635,6 +6913,9 @@ internal static class CreatureModifierManager
         return float.IsNaN(damage) || float.IsInfinity(damage) || damage <= 0f ? 0f : damage;
     }
 
+    internal static bool AbsorbSoulboundTick(Character target, HitData hit) =>
+        hit != null && IsVanillaDelayedDamageTick(target, hit) && CreatureSoulbound.Absorb(target);
+
     private static bool IsVanillaDelayedDamageTick(Character target, HitData hit)
     {
         return ReferenceEquals(CurrentDelayedDamageTickContext.Target, target) &&
@@ -6643,14 +6924,70 @@ internal static class CreatureModifierManager
                 hit.m_hitType == HitData.HitType.Burning);
     }
 
+    // Both consumers credit real HP loss and accepted elemental applications, never automatic ticks.
+    private static void RecordContribution(Character victim, HitData hit)
+    {
+        if (hit.m_attacker == ZDOID.None || victim.IsPlayer() || victim.IsTamed() || ZNet.instance == null)
+            return;
+        ZNetView? view = CreatureLevelManager.GetValidView(victim);
+        if (view == null || !view.IsOwner()) return;
+        ZDO zdo = view.GetZDO();
+        bool karma = CreatureKarmaManager.IsKarmaSystemEnabled();
+        bool gate = HasModifier(zdo, ModifierMask.Voidcaller) && zdo.GetBool(AppliedKey) &&
+                    CreatureLevelManager.AllowsModifierEffects(victim);
+        if (!karma && !gate) return;
+
+        Character source = hit.GetAttacker();
+        if (source == null || source == victim) return;
+        bool player = source.IsPlayer();
+        if (!player && (!karma || !source.IsTamed() && source.GetFaction() != Character.Faction.PlayerSpawned))
+            return;
+
+        long session = CreatureKarmaManager.GetContributionSession(ZNet.instance);
+        long now = ZNet.instance.GetTime().Ticks;
+        if (session == 0 || now <= 0) return;
+        if (karma) CreatureKarmaManager.WriteContribution(zdo, session, now, hit.m_attacker, player);
+        if (gate && player) CreatureVoidcaller.RecordAttack(zdo, session, now, hit.m_attacker);
+    }
+
     internal static void RecordAcceptedStatusContribution(StatusEffect status, bool accepted)
     {
         if (accepted && status != null && status.m_character != null &&
             ReferenceEquals(CurrentRpcDamageContext.Target, status.m_character) &&
             CurrentRpcDamageContext.Hit is HitData hit && status.m_character.GetHealth() > 0f)
         {
-            CreatureKarmaManager.RecordContribution(status.m_character, hit);
+            RecordContribution(status.m_character, hit);
         }
+    }
+
+    internal static void CaptureVampiricBeforeBlock(HitData hit)
+    {
+        ref RpcDamageContext context = ref CurrentRpcDamageContext;
+        if (context.VampiricPower <= 0f || !ReferenceEquals(context.Hit, hit)) return;
+        context.FireBeforeBlock = hit.m_damage.m_fire;
+        context.PoisonBeforeBlock = hit.m_damage.m_poison;
+    }
+
+    internal static void CaptureVampiricBeforeResistance(HitData hit)
+    {
+        ref RpcDamageContext context = ref CurrentRpcDamageContext;
+        if (context.VampiricPower <= 0f || !ReferenceEquals(context.Hit, hit)) return;
+        context.FireBeforeResistance = hit.m_damage.m_fire;
+        context.PoisonBeforeResistance = hit.m_damage.m_poison;
+    }
+
+    internal static void CaptureVampiricAfterResistance(HitData hit)
+    {
+        ref RpcDamageContext context = ref CurrentRpcDamageContext;
+        if (context.VampiricPower <= 0f || !ReferenceEquals(context.Hit, hit)) return;
+        // Use the resistance the game actually applied, before armor and conversion into DoT pools.
+        // A partial block preserves the on-hit bonus; a completely blocked channel contributes zero.
+        context.VampiricElementalDamage =
+            OnHitDamage(context.FireBeforeBlock, context.FireBeforeResistance, hit.m_damage.m_fire) +
+            OnHitDamage(context.PoisonBeforeBlock, context.PoisonBeforeResistance, hit.m_damage.m_poison);
+
+        static float OnHitDamage(float beforeBlock, float beforeResistance, float afterResistance) =>
+            beforeResistance > 0f ? SanitizePositiveDamage(beforeBlock * (afterResistance / beforeResistance)) : 0f;
     }
 
     internal static DelayedDamageTickScopeState BeginPoisonDamageTick(SE_Poison status)
@@ -6705,29 +7042,81 @@ internal static class CreatureModifierManager
             return;
         }
 
-        RegisterPlayerDebuffStatusEffect(objectDb, ExposedStatusName, ExposedStatusHash, "$cm_modifier_exposed_name", "$cm_status_exposed_tooltip", GetModifierIconSprite("exposed"));
-        RegisterPlayerDebuffStatusEffect(objectDb, WeakenedStatusName, WeakenedStatusHash, "$cm_modifier_weakened_name", "$cm_status_weakened_tooltip", GetModifierIconSprite("weakened"));
-        RegisterPlayerDebuffStatusEffect(objectDb, WitheredStatusName, WitheredStatusHash, "$cm_modifier_withered_name", "$cm_status_withered_tooltip", GetModifierIconSprite("withered"));
-        RegisterPlayerDebuffStatusEffect(objectDb, CripplingStatusName, CripplingStatusHash, "$cm_modifier_crippling_name", "$cm_status_crippling_tooltip", GetModifierIconSprite("crippling"), ControlDebuffDuration);
-        RegisterPlayerDebuffStatusEffect(objectDb, DisruptiveStatusName, DisruptiveStatusHash, "$cm_modifier_disruptive_name", "$cm_status_disruptive_tooltip", GetModifierIconSprite("disruptive"), ControlDebuffDuration);
-        RegisterPlayerDebuffStatusEffect(objectDb, AdrenalineDrainStatusName, AdrenalineDrainStatusHash, "$cm_modifier_adrenaline_drain_name", "$cm_status_adrenaline_drain_tooltip", GetModifierIconSprite("adrenalineDrain"), AdrenalineDrainDefaultDuration);
-        RegisterPlayerDebuffStatusEffect(objectDb, CorrosiveStatusName, CorrosiveStatusHash, "$cm_modifier_corrosive_name", "$cm_status_corrosive_tooltip", GetModifierIconSprite("corrosive"));
+        RegisterPlayerDebuffStatusEffect(objectDb, CreatureAfflictionStatus.BlindingName, CreatureAfflictionStatus.BlindingHash,
+            "$cm_modifier_blinding_name", "$cm_status_blinding_tooltip", "blinding", BlindingDefaultDuration);
+        RegisterPlayerDebuffStatusEffect(objectDb, CreatureAfflictionStatus.DisorientingName, CreatureAfflictionStatus.DisorientingHash,
+            "$cm_modifier_disorienting_name", "$cm_status_disorienting_tooltip", "disorienting", DisorientingDefaultDuration);
+        RegisterPlayerDebuffStatusEffect(objectDb, ExposedStatusName, ExposedStatusHash, "$cm_modifier_exposed_name", "$cm_status_exposed_tooltip", "exposed", ExposedDefaultDuration);
+        RegisterPlayerDebuffStatusEffect(objectDb, WeakenedStatusName, WeakenedStatusHash, "$cm_modifier_weakened_name", "$cm_status_weakened_tooltip", "weakened", WeakenedDefaultDuration);
+        RegisterPlayerDebuffStatusEffect(objectDb, WitheredStatusName, WitheredStatusHash, "$cm_modifier_withered_name", "$cm_status_withered_tooltip", "withered", WitheredDefaultDuration);
+        RegisterPlayerDebuffStatusEffect(objectDb, CripplingStatusName, CripplingStatusHash, "$cm_modifier_crippling_name", "$cm_status_crippling_tooltip", "crippling", CripplingDefaultDuration);
+        RegisterPlayerDebuffStatusEffect(objectDb, DisruptiveStatusName, DisruptiveStatusHash, "$cm_modifier_disruptive_name", "$cm_status_disruptive_tooltip", "disruptive", DisruptiveDefaultDuration);
+        RegisterPlayerDebuffStatusEffect(objectDb, AdrenalineDrainStatusName, AdrenalineDrainStatusHash, "$cm_modifier_adrenaline_drain_name", "$cm_status_adrenaline_drain_tooltip", "adrenalineDrain", AdrenalineDrainDefaultDuration);
+        RegisterPlayerDebuffStatusEffect(objectDb, CorrosiveStatusName, CorrosiveStatusHash, "$cm_modifier_corrosive_name", "$cm_status_corrosive_tooltip", "corrosive", CorrosiveDefaultDuration);
     }
 
-    private static void RegisterPlayerDebuffStatusEffect(ObjectDB objectDb, string internalName, int hash, string displayName, string tooltip, Sprite icon, float duration = PlayerDebuffDuration)
+    private static void RegisterPlayerDebuffStatusEffect(ObjectDB objectDb, string internalName, int hash, string displayName, string tooltip, string modifier, float duration)
     {
         if (objectDb.GetStatusEffect(hash) != null)
         {
             return;
         }
 
-        SE_Stats status = ScriptableObject.CreateInstance<SE_Stats>();
+        var status = ScriptableObject.CreateInstance<CreatureAfflictionStatus>();
+        status.VisualKey = modifier;
         status.name = internalName;
         status.m_name = displayName;
         status.m_tooltip = tooltip;
         status.m_ttl = duration;
-        status.m_icon = icon;
+        status.m_icon = GetModifierIconSprite(modifier);
         objectDb.m_StatusEffects.Add(status);
+    }
+
+    internal static void SetConsoleAffliction(CreatureAfflictionStatus status, string name, bool active)
+    {
+        if (active && status.Corrosion is { } corrosion)
+        {
+            corrosion.WearBonus = CorrosiveDefaultPower;
+            corrosion.PerSecond = DefaultCorrosionPerSecond;
+        }
+        // Only the ongoing gain penalty belongs to the status. The instant drain requires a hit.
+        if (name == AdrenalineDrainStatusName)
+        {
+            status.m_adrenalineModifier = active ? -AdrenalineDrainDefaultGainReduction : 0f;
+            return;
+        }
+        if (name is CreatureAfflictionStatus.DisorientingName or CreatureAfflictionStatus.BlindingName || ZNet.instance == null || ZDOMan.instance == null ||
+            status.m_character is not Player player || !TryGetCharacterZdo(player, out ZDO zdo) || !player.m_nview.IsOwner())
+            return;
+
+        SyncConsoleDebuff(zdo, name, active);
+        if (active) WakePlayerControlDebuffUpdate(player.GetInstanceID(), status.NameHash());
+    }
+
+    private static void SyncConsoleDebuff(ZDO zdo, string name, bool active)
+    {
+        // Damage can resolve on a different owner. Keep the same synchronized powers as in combat.
+        (string powerKey, string untilKey, float power, string? secondaryKey) = name switch
+        {
+            ExposedStatusName => (PlayerExposedPowerKey, PlayerExposedUntilKey, ExposedDefaultPower, null),
+            WeakenedStatusName => (PlayerWeakenedPowerKey, PlayerWeakenedUntilKey, WeakenedDefaultPower, null),
+            WitheredStatusName => (PlayerWitheredPowerKey, PlayerWitheredUntilKey, WitheredDefaultPower, null),
+            CripplingStatusName => (PlayerCripplingPowerKey, PlayerCripplingUntilKey, CripplingDefaultPower, PlayerCripplingJumpPowerKey),
+            DisruptiveStatusName => (PlayerDisruptivePowerKey, PlayerDisruptiveUntilKey, DisruptiveDefaultPower, PlayerDisruptiveEitrPowerKey),
+            CorrosiveStatusName => (PlayerCorrosivePowerKey, PlayerCorrosiveUntilKey, CorrosiveDefaultPower, PlayerCorrosionPerSecondKey),
+            _ => default
+        };
+        if (untilKey == null) return;
+        if (active)
+            WritePlayerDebuff(zdo, powerKey, untilKey, power, float.MaxValue, secondaryKey, name switch
+            {
+                DisruptiveStatusName => DisruptiveDefaultEitrPower,
+                CorrosiveStatusName => DefaultCorrosionPerSecond,
+                _ => power
+            });
+        else if (zdo.GetFloat(untilKey, 0f) == float.MaxValue)
+            // Leave any newer combat timer untouched when the test instance is removed.
+            zdo.Set(untilKey, 0f);
     }
 
     private static void ApplyPlayerIncomingDebuffs(Player player, HitData hit)
@@ -6786,22 +7175,7 @@ internal static class CreatureModifierManager
         }
 
         int id = player.GetInstanceID();
-        if (!CreatureLevelManager.IsLevelSystemEnabled())
-        {
-            if (ActivePlayerRuntimeDebuffs.TryGetValue(id, out PlayerRuntimeDebuffs disabledRuntime))
-            {
-                RestoreCrippling(player, disabledRuntime);
-                ClearCorrosiveTracking(disabledRuntime);
-                ActivePlayerRuntimeDebuffs.Remove(id);
-            }
-
-            PlayerControlDebuffWakeIds.Remove(id);
-            NextInactivePlayerDebuffProbeTimes[id] = Time.unscaledTime + InactivePlayerDebuffProbeInterval;
-
-            return;
-        }
-
-        bool hasCrippling = TryGetActivePlayerDebuffPowers(
+        if (!CreatureLevelManager.IsLevelSystemEnabled() || !TryGetActivePlayerDebuffPowers(
             player,
             CripplingStatusHash,
             PlayerCripplingPowerKey,
@@ -6812,30 +7186,13 @@ internal static class CreatureModifierManager
             CripplingDefaultPower,
             CripplingDefaultPower,
             out float cripplingMovement,
-            out float cripplingJump);
-        bool hasDisruptive = TryGetActivePlayerDebuffPowers(
-            player,
-            DisruptiveStatusHash,
-            PlayerDisruptivePowerKey,
-            PlayerDisruptiveEitrPowerKey,
-            PlayerDisruptiveUntilKey,
-            state => state.Disruptive,
-            state => state.DisruptiveEitr,
-            DisruptiveDefaultPower,
-            DisruptiveDefaultPower,
-            out float disruptiveStamina,
-            out float disruptiveEitr);
-        float corrosivePower = 0f;
-        bool hasCorrosive = ReferenceEquals(player, Player.m_localPlayer) && TryGetActivePlayerDebuffPower(
-            player,
-            CorrosiveStatusHash,
-            PlayerCorrosivePowerKey,
-            PlayerCorrosiveUntilKey,
-            state => state.Corrosive,
-            CorrosiveDefaultPower,
-            out corrosivePower);
-        if (!hasCrippling && !hasDisruptive && !hasCorrosive && !ActivePlayerRuntimeDebuffs.TryGetValue(id, out _))
+            out float cripplingJump))
         {
+            if (ActivePlayerRuntimeDebuffs.TryGetValue(id, out var previous))
+            {
+                RestoreCrippling(player, previous);
+                ActivePlayerRuntimeDebuffs.Remove(id);
+            }
             PlayerControlDebuffWakeIds.Remove(id);
             NextInactivePlayerDebuffProbeTimes[id] = Time.unscaledTime + InactivePlayerDebuffProbeInterval;
             return;
@@ -6847,40 +7204,7 @@ internal static class CreatureModifierManager
             ActivePlayerRuntimeDebuffs[id] = runtime;
         }
 
-        if (hasCrippling)
-        {
-            ApplyCrippling(player, runtime, cripplingMovement, cripplingJump);
-        }
-        else
-        {
-            RestoreCrippling(player, runtime);
-        }
-
-        if (hasDisruptive)
-        {
-            ApplyDisruptive(player, runtime, disruptiveStamina, disruptiveEitr);
-        }
-        else
-        {
-            runtime.LastStamina = -1f;
-            runtime.LastEitr = -1f;
-        }
-
-        if (hasCorrosive)
-        {
-            ApplyCorrosiveDurability(player, runtime, corrosivePower);
-        }
-        else
-        {
-            ClearCorrosiveTracking(runtime);
-        }
-
-        if (!hasCrippling && !hasDisruptive && !hasCorrosive && !runtime.MovementApplied)
-        {
-            ActivePlayerRuntimeDebuffs.Remove(id);
-            PlayerControlDebuffWakeIds.Remove(id);
-            NextInactivePlayerDebuffProbeTimes[id] = Time.unscaledTime + InactivePlayerDebuffProbeInterval;
-        }
+        ApplyCrippling(player, runtime, cripplingMovement, cripplingJump);
     }
 
     private static void ApplyCrippling(Player player, PlayerRuntimeDebuffs runtime, float movementPower, float jumpPower)
@@ -6951,114 +7275,48 @@ internal static class CreatureModifierManager
         }
     }
 
-    private static void ApplyDisruptive(Player player, PlayerRuntimeDebuffs runtime, float staminaPower, float eitrPower)
+    internal static void ApplyDisruptiveCost(Player player, ref float cost, bool eitr)
     {
-        staminaPower = Mathf.Clamp01(staminaPower);
-        eitrPower = Mathf.Clamp01(eitrPower);
-        float stamina = player.GetStamina();
-        if (runtime.LastStamina >= 0f && stamina > runtime.LastStamina)
-        {
-            player.AddStamina(-(stamina - runtime.LastStamina) * staminaPower);
-            stamina = player.GetStamina();
-        }
-
-        runtime.LastStamina = stamina;
-
-        float eitr = player.GetEitr();
-        if (runtime.LastEitr >= 0f && eitr > runtime.LastEitr)
-        {
-            player.AddEitr(-(eitr - runtime.LastEitr) * eitrPower);
-            eitr = player.GetEitr();
-        }
-
-        runtime.LastEitr = eitr;
-    }
-
-    private static void ApplyCorrosiveDurability(Player player, PlayerRuntimeDebuffs runtime, float power)
-    {
-        Inventory inventory = player.GetInventory();
-        if (inventory == null)
-        {
-            ClearCorrosiveTracking(runtime);
+        // A cleared status must stop charging immediately, even if its ZDO timer is still live.
+        if (!(cost > 0f) || player.GetSEMan()?.HaveStatusEffect(DisruptiveStatusHash) != true ||
+            !CreatureLevelManager.IsLevelSystemEnabled() || CreatureLevelManager.GetValidView(player)?.IsOwner() != true)
             return;
-        }
 
-        power = Mathf.Clamp01(power);
-        List<ItemDrop.ItemData> currentItems = runtime.CurrentDurabilityItems;
-        Dictionary<ItemDrop.ItemData, float> snapshots = runtime.DurabilitySnapshots;
-        currentItems.Clear();
-
-        foreach (ItemDrop.ItemData? item in inventory.GetAllItems())
+        if (TryGetActivePlayerDebuffPowers(player, DisruptiveStatusHash,
+                PlayerDisruptivePowerKey, PlayerDisruptiveEitrPowerKey, PlayerDisruptiveUntilKey,
+                state => state.Disruptive, state => state.DisruptiveEitr,
+                DisruptiveDefaultPower, DisruptiveDefaultEitrPower, out float staminaPower, out float eitrPower))
         {
-            if (item == null || !IsCorrosiveDurabilityTarget(item))
-            {
-                continue;
-            }
-
-            currentItems.Add(item);
-            float currentDurability = item.m_durability;
-            if (snapshots.TryGetValue(item, out float previousDurability) && currentDurability < previousDurability && power > 0f)
-            {
-                float extraLoss = (previousDurability - currentDurability) * power;
-                item.m_durability = Mathf.Max(0f, currentDurability - extraLoss);
-                currentDurability = item.m_durability;
-            }
-
-            snapshots[item] = currentDurability;
-        }
-
-        List<ItemDrop.ItemData> removedItems = runtime.RemovedDurabilityItems;
-        removedItems.Clear();
-        foreach (ItemDrop.ItemData item in snapshots.Keys)
-        {
-            if (!currentItems.Contains(item))
-            {
-                removedItems.Add(item);
-            }
-        }
-
-        foreach (ItemDrop.ItemData item in removedItems)
-        {
-            snapshots.Remove(item);
+            cost *= 1f + (eitr ? eitrPower : staminaPower);
         }
     }
 
-    private static bool IsCorrosiveDurabilityTarget(ItemDrop.ItemData item)
+    private static bool TryApplyCorrosive(ZDO source, Player player)
     {
-        ItemDrop.ItemData.SharedData? shared = item.m_shared;
-        if (!item.m_equipped || shared == null || !shared.m_useDurability)
+        float bonus = Mathf.Clamp01(source.GetFloat(CorrosivePowerKey, CorrosiveDefaultPower));
+        float rate = Mathf.Clamp01(source.GetFloat(CorrosionPerSecondKey, DefaultCorrosionPerSecond));
+        if (bonus <= 0f && rate <= 0f) return false;
+
+        SEMan statuses = player.GetSEMan();
+        // Vanilla resets the existing status clock and returns null on a refresh.
+        StatusEffect granted = statuses.AddStatusEffect(CorrosiveStatusHash, true);
+        if ((granted ?? statuses.GetStatusEffect(CorrosiveStatusHash)) is not CreatureAfflictionStatus
+            { Corrosion: { } corrosion, m_ttl: > 0f } effect) return false;
+
+        if (granted != null)
         {
-            return false;
+            effect.m_ttl = ResolvePlayerDebuffDuration(source.GetFloat(CorrosiveDurationKey, CorrosiveDefaultDuration), CorrosiveDefaultDuration);
+            corrosion.WearBonus = bonus;
+            corrosion.PerSecond = rate;
         }
 
-        ItemDrop.ItemData.ItemType itemType = shared.m_itemType;
-        return item.IsWeapon() ||
-               itemType == ItemDrop.ItemData.ItemType.Shield ||
-               itemType == ItemDrop.ItemData.ItemType.Helmet ||
-               itemType == ItemDrop.ItemData.ItemType.Chest ||
-               itemType == ItemDrop.ItemData.ItemType.Legs ||
-               itemType == ItemDrop.ItemData.ItemType.Shoulder;
+        StorePlayerDebuff(player, PlayerCorrosivePowerKey, PlayerCorrosiveUntilKey, corrosion.WearBonus,
+            effect.m_ttl, PlayerCorrosionPerSecondKey, corrosion.PerSecond);
+        return true;
     }
 
-    private static void ClearCorrosiveTracking(PlayerRuntimeDebuffs runtime)
+    private static bool TryDrainPlayerAdrenaline(ZDO zdo, Player player)
     {
-        runtime.DurabilitySnapshots.Clear();
-        runtime.CurrentDurabilityItems.Clear();
-        runtime.RemovedDurabilityItems.Clear();
-    }
-
-    private static void TryDrainPlayerAdrenaline(Character attacker, Player player)
-    {
-        ZNetView? nview = player.m_nview;
-        if (nview == null ||
-            !nview.IsValid() ||
-            !nview.IsOwner() ||
-            !TryGetProcModifierState(attacker, ModifierMask.AdrenalineDrain, AdrenalineDrainChanceKey, out ZDO zdo, out float chance) ||
-            UnityEngine.Random.Range(0f, 100f) >= chance)
-        {
-            return;
-        }
-
         float power = Mathf.Clamp01(zdo.GetFloat(AdrenalineDrainPowerKey, AdrenalineDrainDefaultPower));
         float amount = Mathf.Max(0f, player.GetAdrenaline()) * power;
         if (amount > 0f)
@@ -7070,22 +7328,30 @@ internal static class CreatureModifierManager
         float duration = ResolvePlayerDebuffDuration(zdo.GetFloat(AdrenalineDrainDurationKey, AdrenalineDrainDefaultDuration), AdrenalineDrainDefaultDuration);
         if (gainReduction <= 0f)
         {
-            return;
+            if (amount > 0f && ReferenceEquals(player, Player.m_localPlayer))
+                CreatureAfflictionVisual.PlayDrainPulse(player);
+            return amount > 0f;
         }
 
-        StatusEffect status = player.GetSEMan().AddStatusEffect(AdrenalineDrainStatusHash, true, 0, 0f);
-        if (status is SE_Stats stats)
-        {
-            stats.m_ttl = duration;
-            stats.m_adrenalineModifier = -gainReduction;
-        }
+        if (TryGrantDebuff(player, AdrenalineDrainStatusHash, duration) is not { } status)
+            return amount > 0f;
+        status.m_adrenalineModifier = -gainReduction;
+        return true;
     }
 
-    private static void TryApplyPlayerDebuff(
-        Character attacker,
+    private static CreatureAfflictionStatus? TryGrantDebuff(Player player, int hash, float duration)
+    {
+        SEMan statuses = player.GetSEMan();
+        // On a refresh SEMan resets the existing instance and returns null.
+        var granted = statuses.AddStatusEffect(hash, true) ?? statuses.GetStatusEffect(hash);
+        if (granted is not CreatureAfflictionStatus { IsConsoleGrant: false } effect) return null;
+        effect.m_ttl = duration;
+        return effect;
+    }
+
+    private static bool TryApplyPlayerDebuff(
+        ZDO zdo,
         Player player,
-        ModifierMask modifier,
-        string chanceKey,
         string powerKey,
         float fallbackPower,
         int statusHash,
@@ -7095,26 +7361,14 @@ internal static class CreatureModifierManager
         float fallbackDuration,
         Action<PlayerDebuffPowers, float> powerSetter)
     {
-        if (!TryGetProcModifierState(attacker, modifier, chanceKey, out ZDO zdo, out float chance) ||
-            UnityEngine.Random.Range(0f, 100f) >= chance)
-        {
-            return;
-        }
-
         float power = Mathf.Clamp01(zdo.GetFloat(powerKey, fallbackPower));
         if (power <= 0f)
         {
-            return;
+            return false;
         }
 
         float duration = ResolvePlayerDebuffDuration(zdo.GetFloat(durationKey, fallbackDuration), fallbackDuration);
-        StatusEffect status = player.GetSEMan().AddStatusEffect(statusHash, true, 0, 0f);
-        if (status == null)
-        {
-            return;
-        }
-
-        status.m_ttl = duration;
+        if (TryGrantDebuff(player, statusHash, duration) is null) return false;
         int id = player.GetInstanceID();
         WakePlayerControlDebuffUpdate(id, statusHash);
         if (!ActivePlayerDebuffs.TryGetValue(id, out PlayerDebuffPowers state))
@@ -7125,13 +7379,12 @@ internal static class CreatureModifierManager
 
         powerSetter(state, power);
         StorePlayerDebuff(player, playerPowerKey, playerUntilKey, power, duration);
+        return true;
     }
 
-    private static void TryApplySplitPlayerDebuff(
-        Character attacker,
+    private static bool TryApplySplitPlayerDebuff(
+        ZDO zdo,
         Player player,
-        ModifierMask modifier,
-        string chanceKey,
         string primaryPowerKey,
         float fallbackPrimaryPower,
         string secondaryPowerKey,
@@ -7145,27 +7398,15 @@ internal static class CreatureModifierManager
         Action<PlayerDebuffPowers, float> primarySetter,
         Action<PlayerDebuffPowers, float> secondarySetter)
     {
-        if (!TryGetProcModifierState(attacker, modifier, chanceKey, out ZDO zdo, out float chance) ||
-            UnityEngine.Random.Range(0f, 100f) >= chance)
-        {
-            return;
-        }
-
         float primaryPower = Mathf.Clamp01(zdo.GetFloat(primaryPowerKey, fallbackPrimaryPower));
         float secondaryPower = Mathf.Clamp01(zdo.GetFloat(secondaryPowerKey, fallbackSecondaryPower));
         if (primaryPower <= 0f && secondaryPower <= 0f)
         {
-            return;
+            return false;
         }
 
         float duration = ResolvePlayerDebuffDuration(zdo.GetFloat(durationKey, fallbackDuration), fallbackDuration);
-        StatusEffect status = player.GetSEMan().AddStatusEffect(statusHash, true, 0, 0f);
-        if (status == null)
-        {
-            return;
-        }
-
-        status.m_ttl = duration;
+        if (TryGrantDebuff(player, statusHash, duration) is null) return false;
         int id = player.GetInstanceID();
         WakePlayerControlDebuffUpdate(id, statusHash);
         if (!ActivePlayerDebuffs.TryGetValue(id, out PlayerDebuffPowers state))
@@ -7177,11 +7418,12 @@ internal static class CreatureModifierManager
         primarySetter(state, primaryPower);
         secondarySetter(state, secondaryPower);
         StorePlayerDebuff(player, playerPrimaryPowerKey, playerUntilKey, primaryPower, duration, playerSecondaryPowerKey, secondaryPower);
+        return true;
     }
 
     private static void WakePlayerControlDebuffUpdate(int playerId, int statusHash)
     {
-        if (statusHash != CripplingStatusHash && statusHash != DisruptiveStatusHash && statusHash != CorrosiveStatusHash)
+        if (statusHash != CripplingStatusHash)
         {
             return;
         }
@@ -7295,13 +7537,20 @@ internal static class CreatureModifierManager
             return;
         }
 
+        WritePlayerDebuff(zdo, powerKey, untilKey, power, GetNetworkTimeSeconds() + Mathf.Max(0.1f, duration),
+            secondaryPowerKey, secondaryPower);
+    }
+
+    private static void WritePlayerDebuff(ZDO zdo, string powerKey, string untilKey, float power, float until,
+        string? secondaryPowerKey, float secondaryPower)
+    {
         zdo.Set(powerKey, Mathf.Clamp01(power));
         if (secondaryPowerKey != null)
         {
             zdo.Set(secondaryPowerKey, Mathf.Clamp01(secondaryPower));
         }
 
-        zdo.Set(untilKey, GetNetworkTimeSeconds() + Mathf.Max(0.1f, duration));
+        zdo.Set(untilKey, until);
     }
 
     private static bool TryGetStoredPlayerDebuff(Player player, string powerKey, string untilKey, out float power)
@@ -7408,7 +7657,7 @@ internal static class CreatureModifierManager
             hit.m_damage.Modify(0f);
             CreaturePovCompatibility.SetFinalHealth(target, Mathf.Max(1f, maxHealth * healthRatio));
             FinalDeathwardConsumedHits.Add(hit);
-            PlayDeathwardTriggerEffects(target.GetCenterPoint());
+            PlayDeathwardTriggerEffects(zdo, target.GetCenterPoint());
             return 0f;
         }
         catch (Exception exception)
@@ -7523,6 +7772,10 @@ internal static class CreatureModifierManager
         float now = Time.time;
         ModifierMask mask = GetStoredModifierMask(zdo);
         PassiveModifierSchedule schedule = GetPassiveModifierSchedule(character, zdo, now);
+        if (HasModifier(mask, ModifierMask.Voidcaller) && now >= schedule.NextVoidcaller)
+        {
+            schedule.NextVoidcaller = now + CreatureVoidcaller.TryStart(character, zdo);
+        }
         if (HasModifier(mask, ModifierMask.ToxicAura) && now >= schedule.NextToxicAura)
         {
             schedule.NextToxicAura = now + CreatureToxicAura.TickInterval;
@@ -7549,7 +7802,10 @@ internal static class CreatureModifierManager
 
             if (regen > 0f)
             {
+                float beforeHeal = character.GetHealth();
                 character.Heal(regen, false);
+                if (character.GetHealth() > beforeHeal)
+                    CreatureCombatEffects.EmitOwned(CreatureModifierFx.Stage.Regenerating, zdo, character.GetCenterPoint());
             }
         }
 
@@ -7936,7 +8192,7 @@ internal static class CreatureModifierManager
         }
 
         bool isEnforcer = zdo.GetBool(KarmaEnforcerKey, false);
-        if (zdo.GetBool(KarmaEnforcerSummonedKey, false) ||
+        if (zdo.GetBool(KarmaEnforcerSummonedKey, false) || CreatureNecromancerSpawn.IsRaised(zdo) ||
             !CreatureLevelManager.AllowsModifierEffects(zdo, prefabCharacter.IsBoss(), isEnforcer))
         {
             rejectionReason = "modifier effects are disabled for this creature";
@@ -8157,7 +8413,7 @@ internal static class CreatureModifierManager
         return BlamerKarmaAddResult.Added;
     }
 
-    private static bool IsFinite(Vector3 value)
+    internal static bool IsFinite(Vector3 value)
     {
         return !float.IsNaN(value.x) && !float.IsInfinity(value.x) &&
                !float.IsNaN(value.y) && !float.IsInfinity(value.y) &&
@@ -8393,7 +8649,7 @@ internal static class CreatureModifierManager
         return eligible[UnityEngine.Random.Range(0, eligible.Count)];
     }
 
-    private static ChameleonDamageType GetChameleonDamageType(ZDO zdo)
+    internal static ChameleonDamageType GetChameleonDamageType(ZDO zdo)
     {
         int value = zdo.GetInt(ChameleonTypeKey, 0);
         return value >= (int)ChameleonDamageType.Blunt && value <= (int)ChameleonDamageType.Spirit
@@ -9060,7 +9316,7 @@ internal static class CreatureModifierManager
                 origin,
                 ReapingRadius,
                 ReapingOverlapBuffer,
-                GetReapingCharacterLayerMask(),
+                GetCharacterLayerMask(),
                 QueryTriggerInteraction.Collide);
             if (count < ReapingOverlapBuffer.Length)
             {
@@ -9071,7 +9327,7 @@ internal static class CreatureModifierManager
         }
     }
 
-    private static int GetReapingCharacterLayerMask()
+    internal static int GetCharacterLayerMask()
     {
         int mask = Character.s_characterLayerMask;
         if (Character.s_characterLayer >= 0)
@@ -9172,7 +9428,8 @@ internal static class CreatureModifierManager
             return false;
         }
 
-        BroadcastReapingFeedback(character, scaleChanged);
+        try { BroadcastReapingFeedback(character, scaleChanged); }
+        catch (Exception e) { CreatureManagerPlugin.Log.LogWarning($"Reaping feedback skipped: {e.Message}"); }
         return true;
     }
 
@@ -9409,7 +9666,8 @@ internal static class CreatureModifierManager
         {
             UpdateBlamerAlertIcon(hud, false);
             CreaturePovHud.Hide(hud);
-            if (CreaturePovHud.Enabled) HideManagedHudContent(hud);
+            HideManagedHudContent(hud);
+            SetResistanceTextActive(hud, false);
             return;
         }
 
@@ -9424,23 +9682,26 @@ internal static class CreatureModifierManager
         }
 
         CreaturePovHud.Row? pov = CreaturePovHud.Read(character, hud);
-        if (pov == null) UpdateResistanceHud(character, hud);
+
         bool levelSystem = CreatureLevelManager.IsLevelSystemEnabled();
         if (pov == null) CreaturePovHud.Hide(hud);
         if (!levelSystem && pov == null)
         {
             UpdateBlamerAlertIcon(hud, false);
             HideManagedHudContent(hud);
+            UpdateResistanceHud(character, hud);
             return;
         }
 
         ModifierMask visibleModifiers = ModifierMask.None;
+        bool hideDeathward = false;
         float armoredReduction = 0f, enragedBonus = 0f;
         bool blamerActive = false;
         if (levelSystem && !TryGetHudModifierState(
                 character,
                 hud.m_gui,
                 out visibleModifiers,
+                out hideDeathward,
                 out armoredReduction,
                 out enragedBonus,
                 out blamerActive,
@@ -9455,6 +9716,7 @@ internal static class CreatureModifierManager
                 character,
                 hud.m_gui,
                 out visibleModifiers,
+                out hideDeathward,
                 out armoredReduction,
                 out enragedBonus,
                 out blamerActive,
@@ -9486,44 +9748,66 @@ internal static class CreatureModifierManager
             {
                 SetLevelContentActive(hud, false);
             }
-            return;
-        }
-
-        float? combinedHeight = null;
-        if (pov != null)
-        {
-            int count = 0;
-            foreach (ModifierSpec spec in ModifierSpecs)
-                if (count < MaxActiveModifiers && IsModifierIconVisible(spec, visibleModifiers, armoredReduction, enragedBonus)) count++;
-            combinedHeight = CreaturePovHud.Height(pov.Sprites.Count + count, stars > 0);
-        }
-        RectTransform? content = isBossHud
-            ? EnsureBossLevelContent(hud, stars > 0, combinedHeight)
-            : EnsureLevelContent(hud, stars > 0, combinedHeight);
-        if (content == null)
-        {
-            return;
-        }
-
-        content.gameObject.SetActive(true);
-        UpdateStarBadge(content, hud.m_level2, hud.m_level3, hud.m_name, stars, showIndividualStars: stars <= 2);
-        RectTransform iconContainer = EnsureIconContainer(content);
-        UpdateModifierIcons(iconContainer, visibleModifiers, armoredReduction, enragedBonus, pov != null);
-        iconContainer.gameObject.SetActive(pov == null);
-        if (pov != null)
-        {
-            Image?[] cmIcons = GetHudIconState(iconContainer).Slots;
-            HorizontalLayoutGroup layout = content.GetComponent<HorizontalLayoutGroup>();
-            layout.childAlignment = TextAnchor.UpperLeft;
-            if (layout.padding.left != 0) { layout.padding.left = 0; LayoutRebuilder.MarkLayoutForRebuild(content); }
-            CreaturePovHud.Render(pov, content, cmIcons);
-            // The row count is known now. Reposition text in this frame, not at the next refresh.
             UpdateResistanceHud(character, hud);
-            RectTransform? parent = GetHudContentParent(hud);
-            if (parent != null && HudContentStates.TryGetValue(parent, out HudContentState state))
-                pov.Resistance = state.ResistanceText != null ? state.ResistanceText.rectTransform : null;
+            return;
         }
-        else ConfigureContentLayout(content);
+
+        RectTransform? content = EnsureHudContent(hud, isBossHud);
+        if (content == null) return;
+        if (!content.gameObject.activeSelf) content.gameObject.SetActive(true);
+        var view = HudDecorations.GetValue(content, _ => new HudDecorationState());
+        if (view.Sources == null) view.Sources = EnsureIconContainer(content);
+        var sources = view.Sources;
+        bool combined = isBossHud || pov != null;
+        UpdateModifierIcons(sources, visibleModifiers, hideDeathward, armoredReduction, enragedBonus, combined);
+        Image?[] cm = GetHudIconState(sources).Slots;
+        int count = pov?.Sprites.Count ?? 0;
+        foreach (Image? image in cm)
+            if (image != null && image.enabled && image.sprite != null) count++;
+        bool packedGrid = combined || count > ModifierGroupOrder.Length;
+        if (sources.gameObject.activeSelf == packedGrid) sources.gameObject.SetActive(!packedGrid);
+
+        RectTransform? bar = GetHealthRoot(hud.m_healthFast);
+        float width = bar != null ? bar.rect.width : isBossHud ? BossContentWidth : LevelContentWidth;
+        var layout = new CreatureHudLayout(isBossHud, width, stars, count);
+        DrawHudContent(hud, content, view, stars, layout, packedGrid, pov?.Sprites, cm);
+        if (pov != null)
+        {
+            pov.Content = content;
+            pov.Grid = view.Grid;
+            pov.Layout = layout;
+            pov.Ready = true;
+        }
+        UpdateResistanceHud(character, hud);
+        if (pov != null && content.parent is RectTransform parent &&
+            HudContentStates.TryGetValue(parent, out HudContentState state))
+            pov.Resistance = state.ResistanceText != null ? state.ResistanceText.rectTransform : null;
+    }
+
+    private static void DrawHudContent(EnemyHud.HudData hud, RectTransform content, HudDecorationState view,
+        int stars, CreatureHudLayout layout, bool packedGrid, List<Sprite>? povSprites, Image?[] cm)
+    {
+        float height = layout.ContentHeight;
+        if (!layout.Boss) height = Mathf.Max(height, LevelContentHeight);
+        PositionHudContent(content, hud, layout.Boss ? BossContentWidth : LevelContentWidth,
+            layout.EdgeOutset, height);
+        ConfigureContentLayout(content);
+        UpdateStarBadge(view, content, hud, stars, layout);
+        if (packedGrid) view.Grid.Draw(content, layout, povSprites, cm);
+        else view.Grid.Hide();
+    }
+
+    internal static void ResetHudDecorations(EnemyHud? enemyHud)
+    {
+        if (enemyHud == null) return;
+        foreach (var hud in enemyHud.m_huds.Values)
+        {
+            RectTransform? parent = GetHudContentParent(hud);
+            if (parent == null || !HudContentStates.TryGetValue(parent, out var state)) continue;
+            if (state.LevelContent != null) state.LevelContent.gameObject.SetActive(false);
+            if (state.BossContent != null) state.BossContent.gameObject.SetActive(false);
+            if (state.ResistanceText != null) state.ResistanceText.gameObject.SetActive(false);
+        }
     }
 
     private static void UpdateBlamerAlertIcon(EnemyHud.HudData hud, bool visible)
@@ -9577,8 +9861,7 @@ internal static class CreatureModifierManager
             state.VisibilityInitialized = false;
         }
 
-        float iconSize = ModifierIconSize * BlamerActiveIconScale;
-        Vector2 desiredSize = new(iconSize, iconSize);
+        Vector2 desiredSize = new(BlamerActiveIconSize, BlamerActiveIconSize);
         RectTransform activeIconRect = state.Icon.rectTransform;
         if (activeIconRect.sizeDelta != desiredSize)
         {
@@ -10019,23 +10302,7 @@ internal static class CreatureModifierManager
             return LevelContentHeight;
         }
 
-        RectTransform contentRect = (RectTransform)content;
-        float height = Mathf.Max(LevelContentHeight, Mathf.Max(contentRect.rect.height, contentRect.sizeDelta.y));
-        RectTransform? starGroup = content.Find(StarGroupName) as RectTransform;
-        if (starGroup != null && starGroup.gameObject.activeSelf)
-        {
-            height = Mathf.Max(height, Mathf.Max(starGroup.rect.height, starGroup.sizeDelta.y));
-        }
-
-        RectTransform? iconContainer = content.Find(IconContainerName) as RectTransform;
-        if (iconContainer != null &&
-            HudIconStates.TryGetValue(iconContainer, out HudIconState iconState) &&
-            iconState.Visible != ModifierMask.None)
-        {
-            height = Mathf.Max(height, Mathf.Max(iconContainer.rect.height, iconContainer.sizeDelta.y));
-        }
-
-        return height;
+        return ((RectTransform)content).sizeDelta.y;
     }
 
     private static void SetResistanceTextActive(EnemyHud.HudData hud, bool active)
@@ -10141,74 +10408,22 @@ internal static class CreatureModifierManager
         return color.a * (brightest + brightest - darkest + yellowBias);
     }
 
-    private static RectTransform? EnsureLevelContent(EnemyHud.HudData hud, bool showStars, float? height = null)
+    private static RectTransform? EnsureHudContent(EnemyHud.HudData hud, bool boss)
     {
         RectTransform? parent = GetHudContentParent(hud);
-        if (parent == null)
-        {
-            return null;
-        }
-
+        if (parent == null) return null;
         HudContentState state = HudContentStates.GetValue(parent, _ => new HudContentState());
-        if (!state.LevelContentSearched)
+        ref RectTransform? content = ref (boss ? ref state.BossContent : ref state.LevelContent);
+        if (content != null) return content;
+        string name = boss ? BossLevelContentName : LevelContentName;
+        content = parent.Find(name) as RectTransform;
+        if (content == null)
         {
-            state.LevelContentSearched = true;
-            state.LevelContent = parent.Find(LevelContentName) as RectTransform;
+            content = (RectTransform)new GameObject(name, typeof(RectTransform), typeof(HorizontalLayoutGroup)).transform;
+            content.SetParent(parent, false);
         }
-
-        if (state.LevelContent != null)
-        {
-            PositionLevelContent(state.LevelContent, hud, showStars, height);
-            return state.LevelContent;
-        }
-
-        GameObject contentObject = new(LevelContentName, typeof(RectTransform), typeof(HorizontalLayoutGroup));
-        RectTransform content = (RectTransform)contentObject.transform;
-        content.SetParent(parent, false);
-        content.SetAsLastSibling();
-        PositionLevelContent(content, hud, showStars, height);
-        ConfigureContentLayout(content);
-
-        EnsureStarGroup(content);
-        EnsureStarNumber(content, hud.m_name);
-        EnsureIconContainer(content);
-        state.LevelContent = content;
-        return content;
-    }
-
-    private static RectTransform? EnsureBossLevelContent(EnemyHud.HudData hud, bool showStars, float? height = null)
-    {
-        RectTransform? parent = GetHudContentParent(hud);
-        if (parent == null)
-        {
-            return null;
-        }
-
-        HudContentState state = HudContentStates.GetValue(parent, _ => new HudContentState());
-        if (!state.BossContentSearched)
-        {
-            state.BossContentSearched = true;
-            state.BossContent = parent.Find(BossLevelContentName) as RectTransform;
-        }
-
-        if (state.BossContent != null)
-        {
-            PositionBossContent(state.BossContent, hud, showStars, height);
-            return state.BossContent;
-        }
-
-        GameObject contentObject = new(BossLevelContentName, typeof(RectTransform), typeof(HorizontalLayoutGroup));
-        RectTransform content = (RectTransform)contentObject.transform;
-        content.SetParent(parent, false);
-        content.SetAsLastSibling();
-        PositionBossContent(content, hud, showStars, height);
-
-        ConfigureContentLayout(content);
-
-        EnsureStarGroup(content);
-        EnsureStarNumber(content, hud.m_name);
-        EnsureIconContainer(content);
-        state.BossContent = content;
+        if (boss) state.BossContentSearched = true;
+        else state.LevelContentSearched = true;
         return content;
     }
 
@@ -10220,20 +10435,18 @@ internal static class CreatureModifierManager
             return;
         }
 
-        layout.childAlignment = TextAnchor.MiddleLeft;
+        layout.childAlignment = TextAnchor.UpperLeft;
         layout.spacing = 0f;
         layout.childControlWidth = true;
         layout.childControlHeight = false;
         layout.childForceExpandWidth = false;
         layout.childForceExpandHeight = false;
-        int leftPadding = -Mathf.RoundToInt(StarIconSize * HudEdgeOpticalBleedRatio);
-        if (layout.padding.left != leftPadding ||
+        if (layout.padding.left != 0 ||
             layout.padding.right != 0 ||
             layout.padding.top != 0 ||
             layout.padding.bottom != 0)
         {
-            // Procedural and vanilla stars retain transparent sprite padding, so bleed the block outward optically.
-            layout.padding = new RectOffset(leftPadding, 0, 0, 0);
+            layout.padding = new RectOffset(0, 0, 0, 0);
         }
     }
 
@@ -10276,33 +10489,18 @@ internal static class CreatureModifierManager
         return healthBar != null ? healthBar.parent as RectTransform : null;
     }
 
-    private static void PositionLevelContent(RectTransform content, EnemyHud.HudData hud, bool showStars, float? height = null)
-    {
-        PositionHudContent(content, hud, LevelContentWidth, LevelContentBelowHealthGap, height ?? GetLevelContentHeight(showStars));
-    }
-
-    private static void PositionBossContent(RectTransform content, EnemyHud.HudData hud, bool showStars, float? height = null)
-    {
-        PositionHudContent(content, hud, BossContentWidth, BossContentBelowHealthGap, height ?? GetLevelContentHeight(showStars));
-    }
-
     private static void PositionHudContent(
         RectTransform content,
         EnemyHud.HudData hud,
         float fallbackWidth,
-        float belowReferenceGap,
+        float edgeOutset,
         float contentHeight)
     {
         RectTransform? parent = content.parent as RectTransform;
         RectTransform? healthRect = GetHealthRoot(hud.m_healthFast);
         if (parent != null && healthRect != null && healthRect.parent == parent)
         {
-            PositionBelowReference(
-                content,
-                healthRect,
-                belowReferenceGap,
-                minimumWidth: 1f,
-                contentHeight: contentHeight);
+            PositionAtHudReference(content, healthRect, 1f, edgeOutset, contentHeight, below: true);
             return;
         }
 
@@ -10311,21 +10509,14 @@ internal static class CreatureModifierManager
             : hud.m_level3 != null && hud.m_level3.parent == parent ? hud.m_level3 : null;
         if (levelReference != null)
         {
-            float width = Mathf.Max(fallbackWidth, Mathf.Max(levelReference.rect.width, levelReference.sizeDelta.x));
-            ApplyRectLayout(
-                content,
-                levelReference.anchorMin,
-                levelReference.anchorMax,
-                levelReference.pivot,
-                levelReference.anchoredPosition,
-                new Vector2(width, contentHeight));
+            PositionAtHudReference(content, levelReference, fallbackWidth, edgeOutset, contentHeight, below: false);
             return;
         }
 
         RectTransform? nameRect = hud.m_name != null ? hud.m_name.rectTransform : null;
         if (parent != null && nameRect != null && nameRect.parent == parent)
         {
-            PositionBelowReference(content, nameRect, belowReferenceGap, fallbackWidth, contentHeight);
+            PositionAtHudReference(content, nameRect, fallbackWidth, edgeOutset, contentHeight, below: true);
             return;
         }
 
@@ -10335,29 +10526,31 @@ internal static class CreatureModifierManager
             new Vector2(0.5f, 0.5f),
             new Vector2(0.5f, 0.5f),
             Vector2.zero,
-            new Vector2(fallbackWidth, contentHeight));
+            new Vector2(fallbackWidth + 2f * edgeOutset, contentHeight));
     }
 
-    private static void PositionBelowReference(
+    private static void PositionAtHudReference(
         RectTransform content,
         RectTransform reference,
-        float gap,
         float minimumWidth,
-        float contentHeight)
+        float edgeOutset,
+        float contentHeight,
+        bool below)
     {
-        float referenceWidth = Mathf.Max(1f, Mathf.Max(reference.rect.width, reference.sizeDelta.x));
-        float referenceHeight = Mathf.Max(1f, Mathf.Max(reference.rect.height, reference.sizeDelta.y));
-        float width = Mathf.Max(minimumWidth, referenceWidth);
-        float referenceBottom = reference.anchoredPosition.y - reference.pivot.y * referenceHeight;
-        float contentY = referenceBottom - gap - (1f - reference.pivot.y) * contentHeight;
-
-        ApplyRectLayout(
-            content,
-            reference.anchorMin,
-            reference.anchorMax,
-            reference.pivot,
-            new Vector2(reference.anchoredPosition.x, contentY),
-            new Vector2(width, contentHeight));
+        Vector2 pivot = reference.pivot;
+        Vector2 position = reference.anchoredPosition;
+        // The width is already measured. Use a fixed horizontal anchor even on stretched bars.
+        Vector2 anchorMin = reference.anchorMin;
+        Vector2 anchorMax = reference.anchorMax;
+        anchorMin.x = anchorMax.x = Mathf.LerpUnclamped(anchorMin.x, anchorMax.x, pivot.x);
+        float width = Mathf.Max(minimumWidth, reference.rect.width) + 2f * edgeOutset;
+        position.x += (2f * pivot.x - 1f) * edgeOutset;
+        if (below)
+        {
+            float referenceHeight = Mathf.Max(1f, Mathf.Max(reference.rect.height, reference.sizeDelta.y));
+            position.y -= pivot.y * referenceHeight + LevelContentBelowHealthGap + (1f - pivot.y) * contentHeight;
+        }
+        ApplyRectLayout(content, anchorMin, anchorMax, pivot, position, new Vector2(width, contentHeight));
     }
 
     private static void ApplyRectLayout(RectTransform rect, Vector2 anchorMin, Vector2 anchorMax, Vector2 pivot, Vector2 anchoredPosition, Vector2 sizeDelta)
@@ -10378,33 +10571,29 @@ internal static class CreatureModifierManager
     }
 
     private static void UpdateStarBadge(
-        RectTransform content,
-        RectTransform? level2,
-        RectTransform? level3,
-        TextMeshProUGUI? nameText,
-        int stars,
-        bool showIndividualStars = false)
+        HudDecorationState view, RectTransform content, EnemyHud.HudData hud, int stars, CreatureHudLayout layout)
     {
-        RectTransform starGroup = EnsureStarGroup(content);
-        TextMeshProUGUI number = EnsureStarNumber(content, nameText);
-        int iconCount = showIndividualStars ? Mathf.Clamp(stars, 1, 2) : 1;
-        bool visible = stars > 0 && EnsureVanillaStarLayers(starGroup, level2, level3, iconCount);
-        starGroup.gameObject.SetActive(visible);
-        bool showNumber = visible && !showIndividualStars;
-        number.gameObject.SetActive(showNumber);
-        if (!showNumber)
+        if (view.LastStars == stars && view.LastColumns == layout.StarColumns && view.LastPitch == layout.StarPitch &&
+            view.StarGroup != null && view.Number != null && view.Number.gameObject.activeSelf == layout.NumberBadge) return;
+        if (view.StarGroup == null)
         {
-            return;
+            view.Stars.Clear();
+            view.StarGroup = EnsureStarGroup(content);
         }
-
-        if (int.TryParse(number.text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int displayedStars) &&
-            displayedStars == stars)
+        if (view.Number == null) view.Number = EnsureStarNumber(content, hud.m_name);
+        RectTransform group = view.StarGroup;
+        TextMeshProUGUI number = view.Number;
+        if (layout.Stars > 0) SetStarSlots(view, group, hud.m_level2, hud.m_level3, layout);
+        group.gameObject.SetActive(stars > 0);
+        number.gameObject.SetActive(layout.NumberBadge);
+        if (layout.NumberBadge)
         {
-            return;
+            number.text = stars.ToString(CultureInfo.InvariantCulture);
+            ConfigureStarNumber(number);
         }
-
-        number.text = stars.ToString(CultureInfo.InvariantCulture);
-        ConfigureStarNumber(number);
+        view.LastStars = stars;
+        view.LastColumns = layout.StarColumns;
+        view.LastPitch = layout.StarPitch;
     }
 
     private static RectTransform EnsureStarGroup(RectTransform content)
@@ -10429,15 +10618,12 @@ internal static class CreatureModifierManager
         return rect;
     }
 
-    private static bool EnsureVanillaStarLayers(
-        RectTransform starGroup,
-        RectTransform? level2,
-        RectTransform? level3,
-        int iconCount)
+    private static void SetStarSlots(HudDecorationState view, RectTransform starGroup, RectTransform? level2,
+        RectTransform? level3, CreatureHudLayout layout)
     {
-        iconCount = Mathf.Clamp(iconCount, 1, 2);
-        RectTransform? firstSlot = starGroup.Find(StarSlotNamePrefix + "1") as RectTransform;
-        if (firstSlot == null)
+        if (view.Stars.Count == 0)
+            for (int i = 0; i < starGroup.childCount; i++) view.Stars.Add((RectTransform)starGroup.GetChild(i));
+        if (view.Stars.Count == 0)
         {
             RectTransform? sourceBlock = null;
             Vector2 sourceCenter = Vector2.zero;
@@ -10445,7 +10631,8 @@ internal static class CreatureModifierManager
             TryFindVanillaStarSlot(level2, ref sourceBlock, ref sourceCenter, ref score);
             TryFindVanillaStarSlot(level3, ref sourceBlock, ref sourceCenter, ref score);
             TryFindTemplateVanillaStarSlot(ref sourceBlock, ref sourceCenter, ref score);
-            firstSlot = CreateStarSlot(starGroup, 1);
+            RectTransform firstSlot = CreateStarSlot(starGroup, 1);
+            view.Stars.Add(firstSlot);
             if (sourceBlock != null)
             {
                 foreach (Image image in sourceBlock.GetComponentsInChildren<Image>(true))
@@ -10469,16 +10656,27 @@ internal static class CreatureModifierManager
             }
         }
 
-        RectTransform? secondSlot = starGroup.Find(StarSlotNamePrefix + "2") as RectTransform;
-        if (iconCount == 2 && secondSlot == null)
+        while (view.Stars.Count < layout.Stars)
         {
-            GameObject clone = UnityEngine.Object.Instantiate(firstSlot.gameObject, starGroup, false);
-            clone.name = StarSlotNamePrefix + "2";
-            secondSlot = clone.transform as RectTransform;
+            var clone = UnityEngine.Object.Instantiate(view.Stars[0], starGroup, false);
+            view.Stars.Add(clone);
+            clone.name = StarSlotNamePrefix + view.Stars.Count;
         }
-
-        ConfigureStarSlots(starGroup, firstSlot, secondSlot, iconCount);
-        return true;
+        Vector2 size = new((Math.Min(layout.Stars, layout.StarColumns) - 1) * layout.StarPitch + layout.StarSize, layout.StarHeight);
+        starGroup.sizeDelta = size;
+        LayoutElement element = starGroup.GetComponent<LayoutElement>();
+        element.minWidth = element.preferredWidth = size.x;
+        element.minHeight = element.preferredHeight = size.y;
+        for (int i = 0; i < view.Stars.Count; i++)
+        {
+            RectTransform slot = view.Stars[i];
+            slot.gameObject.SetActive(i < layout.Stars);
+            if (i >= layout.Stars) continue;
+            slot.anchorMin = slot.anchorMax = Vector2.up;
+            slot.localScale = Vector3.one * ((float)layout.StarSize / StarLayerBaseSize);
+            slot.anchoredPosition = layout.StarPosition(i);
+        }
+        LayoutRebuilder.MarkLayoutForRebuild(starGroup);
     }
 
     private static RectTransform CreateStarSlot(RectTransform starGroup, int index)
@@ -10509,85 +10707,6 @@ internal static class CreatureModifierManager
         image.color = Color.white;
         image.preserveAspect = true;
         image.raycastTarget = false;
-    }
-
-    private static void ConfigureStarSlots(
-        RectTransform starGroup,
-        RectTransform firstSlot,
-        RectTransform? secondSlot,
-        int iconCount)
-    {
-        float starSize = StarIconSize;
-        float starScale = starSize / StarLayerBaseSize;
-        float width = starSize * iconCount;
-        bool geometryChanged = false;
-        Vector2 groupSize = new(width, starSize);
-        if (starGroup.sizeDelta != groupSize)
-        {
-            starGroup.sizeDelta = groupSize;
-            geometryChanged = true;
-        }
-
-        LayoutElement? layout = starGroup.GetComponent<LayoutElement>();
-        if (layout != null &&
-            (!Mathf.Approximately(layout.minWidth, width) ||
-             !Mathf.Approximately(layout.preferredWidth, width) ||
-             !Mathf.Approximately(layout.minHeight, starSize) ||
-             !Mathf.Approximately(layout.preferredHeight, starSize)))
-        {
-            layout.minWidth = width;
-            layout.preferredWidth = width;
-            layout.minHeight = starSize;
-            layout.preferredHeight = starSize;
-            geometryChanged = true;
-        }
-
-        firstSlot.gameObject.SetActive(true);
-        geometryChanged |= ConfigureStarSlot(
-            firstSlot,
-            iconCount == 2 ? new Vector2(-starSize * 0.5f, 0f) : Vector2.zero,
-            starScale);
-
-        if (secondSlot != null)
-        {
-            secondSlot.gameObject.SetActive(iconCount == 2);
-            geometryChanged |= ConfigureStarSlot(secondSlot, new Vector2(starSize * 0.5f, 0f), starScale);
-        }
-
-        if (geometryChanged)
-        {
-            LayoutRebuilder.MarkLayoutForRebuild(starGroup);
-            if (starGroup.parent is RectTransform content)
-            {
-                LayoutRebuilder.MarkLayoutForRebuild(content);
-            }
-        }
-    }
-
-    private static bool ConfigureStarSlot(RectTransform slot, Vector2 position, float scale)
-    {
-        bool changed = false;
-        Vector2 baseSize = new(StarLayerBaseSize, StarLayerBaseSize);
-        if (slot.sizeDelta != baseSize)
-        {
-            slot.sizeDelta = baseSize;
-            changed = true;
-        }
-
-        if (slot.anchoredPosition != position)
-        {
-            slot.anchoredPosition = position;
-            changed = true;
-        }
-
-        Vector3 desiredScale = new(scale, scale, 1f);
-        if (slot.localScale != desiredScale)
-        {
-            slot.localScale = desiredScale;
-            changed = true;
-        }
-
-        return changed;
     }
 
     private static void TryFindTemplateVanillaStarSlot(ref RectTransform? sourceBlock, ref Vector2 sourceCenter, ref float score)
@@ -10711,16 +10830,6 @@ internal static class CreatureModifierManager
         }
     }
 
-    private static float GetLevelContentHeight(bool showStars)
-    {
-        return showStars ? Mathf.Max(LevelContentHeight, StarIconSize) : LevelContentHeight;
-    }
-
-    private static int GetModifierIconContainerWidth()
-    {
-        return Mathf.CeilToInt(ModifierIconSize * MaxActiveModifiers + IconSpacing * (MaxActiveModifiers - 1));
-    }
-
     private static RectTransform EnsureIconContainer(RectTransform row)
     {
         Transform existing = row.Find(IconContainerName);
@@ -10743,10 +10852,9 @@ internal static class CreatureModifierManager
 
     private static void ConfigureIconContainer(RectTransform container)
     {
-        int width = GetModifierIconContainerWidth();
+        int width = ModifierIconSize * ModifierGroupOrder.Length;
         int height = ModifierIconSize;
-        float rightBleed = height * HudEdgeOpticalBleedRatio;
-        SetRectValue(container, Vector2.one, Vector2.one, Vector2.one, new Vector2(rightBleed, 0f));
+        SetRectValue(container, Vector2.one, Vector2.one, Vector2.one, Vector2.zero);
 
         LayoutElement layoutElement = container.GetComponent<LayoutElement>();
         // Keep the right-aligned modifier block independent so it may overlap without moving the left star block.
@@ -10762,7 +10870,7 @@ internal static class CreatureModifierManager
 
         HorizontalLayoutGroup layout = container.GetComponent<HorizontalLayoutGroup>();
         if (layout.childAlignment != TextAnchor.MiddleRight) layout.childAlignment = TextAnchor.MiddleRight;
-        if (!Mathf.Approximately(layout.spacing, IconSpacing)) layout.spacing = IconSpacing;
+        if (layout.spacing != 0f) layout.spacing = 0f;
         if (layout.childControlWidth) layout.childControlWidth = false;
         if (layout.childControlHeight) layout.childControlHeight = false;
         if (layout.childForceExpandWidth) layout.childForceExpandWidth = false;
@@ -10797,6 +10905,7 @@ internal static class CreatureModifierManager
             return;
         }
 
+        var blindness = CreatureBlindingView.Active;
         bool adjustEpicMmo = CreatureEpicMmoHud.BeginUpdate();
         try
         {
@@ -10806,6 +10915,7 @@ internal static class CreatureModifierManager
                 {
                     CreatureEpicMmoHud.Update(hud.Key, hud.Value.m_name != null ? hud.Value.m_name.rectTransform : null, hud.Value.m_isMount);
                 }
+                blindness?.FilterHud(hud.Value.m_gui, hud.Key);
                 UpdateEnemyHud(hud.Key, hud.Value.m_isMount);
             }
         }
@@ -10819,6 +10929,7 @@ internal static class CreatureModifierManager
         Character character,
         GameObject hudGui,
         out ModifierMask visible,
+        out bool hideDeathward,
         out float armoredReduction,
         out float enragedBonus,
         out bool blamerActive,
@@ -10832,6 +10943,7 @@ internal static class CreatureModifierManager
             now < cached.NextRefreshTime)
         {
             visible = cached.Visible;
+            hideDeathward = cached.HideDeathward;
             armoredReduction = cached.ArmoredReduction;
             enragedBonus = cached.EnragedBonus;
             blamerActive = cached.BlamerActive;
@@ -10840,7 +10952,7 @@ internal static class CreatureModifierManager
         }
 
         refreshed = true;
-        bool result = ComputeHudModifierState(character, out visible, out armoredReduction, out enragedBonus, out blamerActive);
+        bool result = ComputeHudModifierState(character, out visible, out hideDeathward, out armoredReduction, out enragedBonus, out blamerActive);
         if (!ModifierHudRefreshStates.TryGetValue(id, out cached) || !ReferenceEquals(cached.Character, character))
         {
             cached = new ModifierHudRefreshState { Character = character };
@@ -10851,6 +10963,7 @@ internal static class CreatureModifierManager
         cached.NextRefreshTime = now + HudModifierRefreshInterval;
         cached.Result = result;
         cached.Visible = visible;
+        cached.HideDeathward = hideDeathward;
         cached.ArmoredReduction = armoredReduction;
         cached.EnragedBonus = enragedBonus;
         cached.BlamerActive = blamerActive;
@@ -10860,11 +10973,13 @@ internal static class CreatureModifierManager
     private static bool ComputeHudModifierState(
         Character character,
         out ModifierMask visible,
+        out bool hideDeathward,
         out float armoredReduction,
         out float enragedBonus,
         out bool blamerActive)
     {
         visible = ModifierMask.None;
+        hideDeathward = false;
         armoredReduction = 0f;
         enragedBonus = 0f;
         blamerActive = false;
@@ -10894,9 +11009,7 @@ internal static class CreatureModifierManager
             enragedBonus = Mathf.Clamp01(zdo.GetFloat(EnragedBonusKey, EnragedDefaultPower));
         }
 
-        blamerActive = HasModifier(stored, ModifierMask.Blamer) &&
-                       zdo.GetBool(BlamerActiveKey, false) &&
-                       HasBlamerKarmaRemaining(zdo);
+        blamerActive = HasModifier(stored, ModifierMask.Blamer) && IsBlamerFleeing(zdo);
 
         foreach (ModifierSpec spec in ModifierSpecs)
         {
@@ -10906,6 +11019,8 @@ internal static class CreatureModifierManager
             }
         }
 
+        hideDeathward = HasModifier(visible, ModifierMask.Deathward) &&
+                        zdo.GetFloat(DeathwardNextReadyTimeKey) > GetNetworkTimeSeconds();
         return true;
     }
 
@@ -10916,11 +11031,22 @@ internal static class CreatureModifierManager
             return false;
         }
 
-        if (spec.Mask == ModifierMask.Deathward && !IsDeathwardReady(zdo))
+        if (spec.Mask == ModifierMask.Deathward && !HasDeathwardCharges(zdo))
         {
             return false;
         }
 
+        if (spec.Mask == ModifierMask.Necromancer && !CreatureNecromancer.HasRemainingRaises(zdo, GetNecromancerRaiseLimit(zdo)))
+        {
+            return false;
+        }
+
+        return HasConfiguredEffect(zdo, spec);
+    }
+
+    // Spent charges hide the icon but still contributed to the fight.
+    private static bool HasConfiguredEffect(ZDO zdo, ModifierSpec spec)
+    {
         if (spec.Mask == ModifierMask.Reaping)
         {
             return HasStoredReapingSettings(zdo);
@@ -10931,27 +11057,25 @@ internal static class CreatureModifierManager
             return GetChameleonDamageType(zdo) != ChameleonDamageType.None;
         }
 
-        if (spec.Mask == ModifierMask.Undodgeable)
+        if (spec.Mask is ModifierMask.Undodgeable or ModifierMask.Homing)
         {
-            // A zero reduction still leaves the dodge-invulnerability bypass active.
+            // Zero still bypasses dodge invulnerability or gives weak tracking on every shot.
             return true;
         }
 
-        if (spec.Mask == ModifierMask.Crippling)
+        if (spec.ProcChanceKey is { } chanceKey && zdo.GetFloat(chanceKey, DefaultAfflictionProcChance * 100f) <= 0f)
+            return false;
+        if (spec.Mask == ModifierMask.Disorienting) return true;
+        if (spec.Mask == ModifierMask.Reflection && zdo.GetFloat(ReflectionChanceKey, 0f) <= 0f) return false;
+        if (zdo.GetFloat(spec.PowerKey, 0f) > 0f) return true;
+        return spec.Mask switch
         {
-            return zdo.GetFloat(spec.ProcChanceKey!, 0f) > 0f &&
-                   (zdo.GetFloat(spec.PowerKey, 0f) > 0f || zdo.GetFloat(CripplingJumpPowerKey, 0f) > 0f);
-        }
-
-        if (spec.Mask == ModifierMask.Disruptive)
-        {
-            return zdo.GetFloat(spec.ProcChanceKey!, 0f) > 0f &&
-                   (zdo.GetFloat(spec.PowerKey, 0f) > 0f || zdo.GetFloat(DisruptiveEitrPowerKey, 0f) > 0f);
-        }
-
-        return spec.ProcChanceKey == null
-            ? zdo.GetFloat(spec.PowerKey, 0f) > 0f
-            : zdo.GetFloat(spec.ProcChanceKey, 0f) > 0f && zdo.GetFloat(spec.PowerKey, 0f) > 0f;
+            ModifierMask.Crippling => zdo.GetFloat(CripplingJumpPowerKey, 0f) > 0f,
+            ModifierMask.Disruptive => zdo.GetFloat(DisruptiveEitrPowerKey, DisruptiveDefaultEitrPower) > 0f,
+            ModifierMask.AdrenalineDrain => zdo.GetFloat(AdrenalineDrainGainReductionKey, AdrenalineDrainDefaultGainReduction) > 0f,
+            ModifierMask.Corrosive => zdo.GetFloat(CorrosionPerSecondKey, DefaultCorrosionPerSecond) > 0f,
+            _ => false
+        };
     }
 
     private static bool TryGetArmoredReduction(Character character, out float reduction)
@@ -10962,6 +11086,50 @@ internal static class CreatureModifierManager
             ArmoredReductionKey,
             ArmoredDefaultPower,
             out reduction);
+    }
+
+    internal static bool TryGetVoidcaller(ZDO zdo, out float cooldown, out float warning, out float radius, out float height)
+    {
+        cooldown = zdo.GetFloat(VoidcallerCooldownKey, VoidcallerDefaultCooldown);
+        warning = zdo.GetFloat(VoidcallerDelayKey, VoidcallerDefaultDelay);
+        radius = zdo.GetFloat(VoidcallerRadiusKey, VoidcallerDefaultRadius);
+        height = zdo.GetFloat(VoidcallerHeightKey, VoidcallerDefaultHeight);
+        return cooldown is >= 1f and <= 3600f && ModifierDefinition.ValidVoidcallerCastSeconds(warning) &&
+               ModifierDefinition.ValidVoidcallerRadius(radius) && height is > 0f and <= 32f &&
+               zdo.GetBool(AppliedKey) && HasModifier(zdo, ModifierMask.Voidcaller) &&
+               CreatureLevelManager.AllowsModifierEffects(zdo, GetCharacterPrefab(zdo)?.IsBoss() == true, zdo.GetBool(KarmaEnforcerKey));
+    }
+
+    private static bool IsNecromancerCaster(Character character) =>
+        !character.IsPlayer() && !character.IsTamed() && character.GetBaseAI() is MonsterAI &&
+        (!TryGetZdo(character, out ZDO zdo) || !CreatureNecromancerSpawn.IsRaised(zdo));
+
+    internal static bool HasNecromancer(ZDO zdo) => HasModifier(zdo, ModifierMask.Necromancer);
+
+    private static int GetNecromancerRaiseLimit(ZDO zdo) =>
+        Math.Max(1, zdo.GetInt(NecromancerMaxRaisesKey, NecromancerDefaultMaxRaises));
+
+    internal static bool TryGetNecromancerSettings(Character character, out float duration, out int limit)
+    {
+        duration = 0f;
+        limit = 0;
+        if (!TryGetZdo(character, out ZDO zdo) || !HasNecromancer(zdo) ||
+            !IsNecromancerCaster(character) || !CreatureLevelManager.AllowsModifierEffects(character))
+            return false;
+
+        duration = ResolveNecromancerChannel(zdo.GetFloat(NecromancerChannelKey, NecromancerDefaultChannelSeconds));
+        limit = GetNecromancerRaiseLimit(zdo);
+        return true;
+    }
+
+    internal static bool TryGetHoming(Character character, out float strongChance)
+    {
+        strongChance = 0f;
+        if (!TryGetZdo(character, out ZDO zdo) || !HasModifier(zdo, ModifierMask.Homing) ||
+            !CreatureLevelManager.AllowsModifierEffects(character)) return false;
+
+        strongChance = Mathf.Clamp01(zdo.GetFloat(HomingStrongChanceKey, HomingDefaultStrongChance));
+        return true;
     }
 
     private static bool TryGetEnragedBonus(Character character, out float bonus)
@@ -11033,12 +11201,16 @@ internal static class CreatureModifierManager
         return healthRatio > 0f;
     }
 
-    private static bool IsDeathwardReady(ZDO zdo)
+    private static bool HasDeathwardCharges(ZDO zdo)
     {
         int activationCount = Math.Max(0, zdo.GetInt(DeathwardActivationCountKey, 0));
         int maxActivations = ResolveDeathwardMaxActivations(zdo.GetInt(DeathwardMaxActivationsKey, DeathwardDefaultMaxActivations));
-        return activationCount < maxActivations &&
-               zdo.GetFloat(DeathwardNextReadyTimeKey, 0f) <= GetNetworkTimeSeconds();
+        return activationCount < maxActivations;
+    }
+
+    private static bool IsDeathwardReady(ZDO zdo)
+    {
+        return HasDeathwardCharges(zdo) && zdo.GetFloat(DeathwardNextReadyTimeKey, 0f) <= GetNetworkTimeSeconds();
     }
 
     private static bool TryGetModifierHotPathState(
@@ -11183,7 +11355,7 @@ internal static class CreatureModifierManager
         return power > 0f;
     }
 
-    private static bool HasModifier(ZDO zdo, ModifierMask modifier)
+    internal static bool HasModifier(ZDO zdo, ModifierMask modifier)
     {
         return HasModifier(GetStoredModifierMask(zdo), modifier);
     }
@@ -11213,7 +11385,7 @@ internal static class CreatureModifierManager
         zdo.Set(Mask64Key, (long)mask);
     }
 
-    private static bool TryFindCharacter(ZDOID id, out Character character)
+    internal static bool TryFindCharacter(ZDOID id, out Character character)
     {
         character = null!;
         if (id == ZDOID.None || ZNetScene.instance == null)
@@ -11244,7 +11416,7 @@ internal static class CreatureModifierManager
         return zdo != null;
     }
 
-    private static bool TryGetZdo(Character character, out ZDO zdo)
+    internal static bool TryGetZdo(Character character, out ZDO zdo)
     {
         zdo = null!;
         return character != null &&
@@ -11258,7 +11430,7 @@ internal static class CreatureModifierManager
         bool slotsReady = state.SlotsInitialized;
         if (slotsReady)
         {
-            for (int index = 0; index < state.Slots.Length; index++)
+            for (int index = 0; index < ModifierGroupOrder.Length; index++)
             {
                 if (state.Slots[index] != null)
                 {
@@ -11277,38 +11449,41 @@ internal static class CreatureModifierManager
 
         for (int index = 0; index < ModifierGroupOrder.Length; index++)
         {
-            state.Slots[index] = EnsureModifierSlot(row, ModifierGroupOrder[index], index, ModifierIconSize);
+            state.Slots[index] = EnsureModifierSlot(row, index, ModifierIconSize);
         }
 
         state.Initialized = false;
         state.SlotsInitialized = true;
     }
 
-    private static void UpdateModifierIcons(RectTransform row, ModifierMask visible, float armoredReduction, float enragedBonus, bool combined = false)
+    private static void UpdateModifierIcons(RectTransform row, ModifierMask visible, bool hideDeathward,
+        float armoredReduction, float enragedBonus, bool combined)
     {
         int armoredKey = Mathf.RoundToInt(armoredReduction * 10000f);
         int enragedKey = Mathf.RoundToInt(enragedBonus * 10000f);
         CreatureManagerPlugin.ModifierIconLayout layout = combined ? CreatureManagerPlugin.ModifierIconLayout.RightPacked : CreatureManagerPlugin.ModifierHudIconLayout?.Value ??
                                                           CreatureManagerPlugin.ModifierIconLayout.FixedCategorySlots;
         HudIconState state = GetHudIconState(row);
-        if (state.Matches(visible, armoredKey, enragedKey, layout))
+        if (!state.Matches(visible, armoredKey, enragedKey, layout))
         {
-            return;
+            ModifierSpec?[] slots = BuildHudModifierSlots(visible, armoredReduction, enragedBonus, layout);
+            state.Set(visible, armoredKey, enragedKey, layout);
+            bool layoutChanged = false;
+            bool packEmptySlots = layout == CreatureManagerPlugin.ModifierIconLayout.RightPacked;
+            for (int slotIndex = 0; slotIndex < slots.Length; slotIndex++)
+            {
+                layoutChanged |= UpdateModifierSlot(row, slotIndex, slots[slotIndex], packEmptySlots);
+                if (slots[slotIndex]?.Mask == ModifierMask.Deathward)
+                    state.DeathwardIcon = state.Slots[slotIndex];
+            }
+            if (layoutChanged) LayoutRebuilder.MarkLayoutForRebuild(row);
         }
 
-        ModifierSpec?[] slots = BuildHudModifierSlots(visible, armoredReduction, enragedBonus, layout);
-        state.Set(visible, armoredKey, enragedKey, layout);
-        bool layoutChanged = false;
-        bool packEmptySlots = layout == CreatureManagerPlugin.ModifierIconLayout.RightPacked;
-        for (int slotIndex = 0; slotIndex < slots.Length; slotIndex++)
-        {
-            layoutChanged |= UpdateModifierSlot(row, slotIndex, slots[slotIndex], packEmptySlots);
-        }
-
-        if (layoutChanged)
-        {
-            LayoutRebuilder.MarkLayoutForRebuild(row);
-        }
+        // Keep the slot in both CM and PoV layouts until the last charge is spent.
+        if (state.HideDeathward == hideDeathward) return;
+        state.HideDeathward = hideDeathward;
+        if (state.DeathwardIcon != null)
+            state.DeathwardIcon.color = hideDeathward ? Color.clear : Color.white;
     }
 
     private static HudIconState GetHudIconState(RectTransform row)
@@ -11316,9 +11491,11 @@ internal static class CreatureModifierManager
         return HudIconStates.GetValue(row, _ => new HudIconState());
     }
 
-    private static Image EnsureModifierSlot(RectTransform row, ModifierGroup group, int siblingIndex, int iconSize)
+    private static Image EnsureModifierSlot(RectTransform row, int siblingIndex, int iconSize)
     {
-        string name = GetModifierSlotName(group);
+        string name = siblingIndex < ModifierGroupOrder.Length
+            ? GetModifierSlotName(ModifierGroupOrder[siblingIndex])
+            : $"CreatureManagerExtraModifier{siblingIndex}";
         Transform existing = row.Find(name);
         if (existing != null)
         {
@@ -11415,7 +11592,7 @@ internal static class CreatureModifierManager
             }
             else if (extraCount < extras.Length)
             {
-                // Forced modifier sets may contain several entries from one category.
+                // Additional picks fill unused category slots before continuing on the next row.
                 extras[extraCount++] = spec;
             }
         }
@@ -11450,8 +11627,13 @@ internal static class CreatureModifierManager
         bool packEmptySlots)
     {
         HudIconState state = GetHudIconState(row);
-        ModifierGroup slotGroup = ModifierGroupOrder[slotIndex];
-        Image image = state.Slots[slotIndex] ?? EnsureModifierSlot(row, slotGroup, slotIndex, ModifierIconSize);
+        bool extraSlot = slotIndex >= ModifierGroupOrder.Length;
+        Image? image = state.Slots[slotIndex];
+        if (image == null)
+        {
+            if (extraSlot && spec == null) return false;
+            state.Slots[slotIndex] = image = EnsureModifierSlot(row, slotIndex, ModifierIconSize);
+        }
         if (!image.gameObject.activeSelf)
         {
             image.gameObject.SetActive(true);
@@ -11461,7 +11643,7 @@ internal static class CreatureModifierManager
         image.sprite = spec != null ? GetModifierIconSprite(spec.Key) : null;
         image.color = Color.white;
         LayoutElement? layoutElement = image.GetComponent<LayoutElement>();
-        bool ignoreLayout = packEmptySlots && spec == null;
+        bool ignoreLayout = (packEmptySlots || extraSlot) && spec == null;
         if (layoutElement == null || layoutElement.ignoreLayout == ignoreLayout)
         {
             return false;
@@ -11496,24 +11678,9 @@ internal static class CreatureModifierManager
 
     private static Sprite CreateModifierIconSprite(string key)
     {
-        ModifierIconSpec icon = ModifierIconSource.Get(key);
-        string textureName =
-            "CreatureManager_" + char.ToUpperInvariant(key[0]) + key.Substring(1) + "Icon";
+        string textureName = "CreatureManager_" + char.ToUpperInvariant(key[0]) + key.Substring(1) + "Icon";
         Texture2D texture = CreateIconTexture(textureName);
-        Color clear = new(0f, 0f, 0f, 0f);
-
-        for (int y = 0; y < texture.height; y++)
-        {
-            for (int x = 0; x < texture.width; x++)
-            {
-                ModifierIconTone tone = icon.GetTone(x, y);
-                Color color = tone == ModifierIconTone.Clear
-                    ? clear
-                    : ToUnityColor(icon.GetColor(tone));
-                texture.SetPixel(x, y, color);
-            }
-        }
-
+        texture.SetPixels32(ModifierIconPixels(key));
         texture.Apply(updateMipmaps: false, makeNoLongerReadable: true);
         return Sprite.Create(
             texture,
@@ -11522,9 +11689,20 @@ internal static class CreatureModifierManager
             texture.width);
     }
 
-    private static Color ToUnityColor(ModifierIconColor color)
+    private static Color32[] ModifierIconPixels(string key)
     {
-        return new Color32(color.Red, color.Green, color.Blue, byte.MaxValue);
+        ModifierIconSpec icon = ModifierIconSource.Get(key);
+        const int size = ModifierIconSource.Size;
+        var pixels = new Color32[size * size];
+        for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+        {
+            ModifierIconTone tone = icon.GetTone(x, y);
+            if (tone == ModifierIconTone.Clear) continue;
+            ModifierIconColor color = icon.GetColor(tone);
+            pixels[y * size + x] = new Color32(color.Red, color.Green, color.Blue, byte.MaxValue);
+        }
+        return pixels;
     }
 
     private static Sprite GetFallbackStarSprite()

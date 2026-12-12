@@ -106,6 +106,10 @@
         <Reference Include="UnityEngine.AssetBundleModule">
             <HintPath>$(CorlibPath)\UnityEngine.AssetBundleModule.dll</HintPath>
         </Reference>
+        <Reference Include="UnityEngine.AudioModule">
+            <HintPath>$(CorlibPath)\UnityEngine.AudioModule.dll</HintPath>
+            <Private>False</Private>
+        </Reference>
         <Reference Include="UnityEngine.CoreModule">
             <HintPath>$(CorlibPath)\UnityEngine.CoreModule.dll</HintPath>
         </Reference>
@@ -125,6 +129,9 @@
         <Reference Include="UnityEngine.ParticleSystemModule">
             <HintPath>$(CorlibPath)\UnityEngine.ParticleSystemModule.dll</HintPath>
         </Reference>
+        <Reference Include="UnityEngine.UIModule">
+            <HintPath>$(CorlibPath)\UnityEngine.UIModule.dll</HintPath>
+        </Reference>
         <Reference Include="UnityEngine.UI">
             <HintPath>$(CorlibPath)\UnityEngine.UI.dll</HintPath>
         </Reference>
@@ -141,6 +148,7 @@
     </ItemGroup>
     <ItemGroup>
         <Compile Include="CreatureConsoleCommands.cs"/>
+        <Compile Include="CreatureCombatApi.cs"/>
         <Compile Include="CreatureCompendiumManager.cs"/>
         <Compile Include="CreatureDefinitions.cs"/>
         <Compile Include="CreatureDomainManager.cs"/>
@@ -148,8 +156,29 @@
         <Compile Include="CreatureHarmonyPatches.cs"/>
         <Compile Include="CreatureEpicMmoHud.cs"/>
         <Compile Include="CreaturePovCompatibility.cs"/>
+        <Compile Include="CreaturePovRewards.cs"/>
         <Compile Include="CreaturePovBloodChallenge.cs"/>
         <Compile Include="CreaturePovHud.cs"/>
+        <Compile Include="CreatureHudLayout.cs"/>
+        <Compile Include="CreatureAfflictionStatus.cs"/>
+        <Compile Include="CreatureAfflictionVisual.cs"/>
+        <Compile Include="CreatureBlindingView.cs"/>
+        <Compile Include="CreatureWoundVisual.cs"/>
+        <Compile Include="CreatureHoming.cs"/>
+        <Compile Include="CreatureVoidcaller.cs"/>
+        <Compile Include="CreatureVoidGate.cs"/>
+        <Compile Include="CreatureModifierFx.cs"/>
+        <Compile Include="CreatureSignalFx.cs"/>
+        <Compile Include="CreatureModifierAudio.cs"/>
+        <Compile Include="tools\ModifierFX\ModifierSound.cs"/>
+        <Compile Include="CreatureCombatEffects.cs"/>
+        <Compile Include="CreatureVampiricFeedback.cs"/>
+        <Compile Include="CreatureBlinkEffects.cs"/>
+        <Compile Include="CreatureNecromancer.cs"/>
+        <Compile Include="CreatureNecromancerAI.cs"/>
+        <Compile Include="CreatureNecromancerDeaths.cs"/>
+        <Compile Include="CreatureNecromancerSpawn.cs"/>
+        <Compile Include="CreatureNecromancerVisual.cs"/>
         <Compile Include="CreatureSpawnBlocker.cs"/>
         <Compile Include="CreatureTargeting.cs"/>
         <Compile Include="CreatureAppearanceRuntime.cs"/>
@@ -158,6 +187,9 @@
         <Compile Include="CreatureLoot.cs"/>
         <Compile Include="CreatureLocalization.cs"/>
         <Compile Include="CreatureModifierManager.cs"/>
+        <Compile Include="CreatureModifierDefaults.cs"/>
+        <Compile Include="CreatureSoulbound.cs"/>
+        <Compile Include="CreatureSoulThread.cs"/>
         <Compile Include="CreatureToxicAura.cs"/>
         <Compile Include="ModifierIconSource.cs"/>
         <Compile Include="CreaturePrefabBaseline.cs"/>
@@ -188,6 +220,9 @@
         <Content Include="Thunderstore\icon.png"/>
         <Content Include="Thunderstore\manifest.json"/>
         <Content Include="Thunderstore\BepInEx\**\*"/>
+        <EmbeddedResource Include="assets\cm_modifier_fx">
+            <LogicalName>CreatureManager.cm_modifier_fx</LogicalName>
+        </EmbeddedResource>
         <EmbeddedResource Include="translations\English.yml">
             <LogicalName>translations.English.yml</LogicalName>
             <Type>Non-Resx</Type>

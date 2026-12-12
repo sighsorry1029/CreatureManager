@@ -70,6 +70,9 @@ internal static partial class CreaturePovCompatibility
         Enable("Full boss modifiers", () => InstallBosses(assembly), RemoveBosses);
         Enable("Full blood-rune addition", () => InstallBloodChallenges(assembly), RemoveBloodChallenges);
         Enable("modifier overlap", () => InstallModifierExclusions(assembly), ClearModifierExclusions);
+        Enable("modifier rewards", () => InstallModifierRewards(assembly), RemoveModifierRewards);
+        if (assembly.GetType("PassiveTree.Loot.ElementalEssences") is { } essences)
+            Enable("elemental essence rewards", () => InstallEssenceRewards(essences), RemoveEssenceRewards);
         Enable("combined modifier HUD", () => CreaturePovHud.Install(assembly, !_otherLevelProvider), CreaturePovHud.Remove);
     }
 
@@ -80,36 +83,47 @@ internal static partial class CreaturePovCompatibility
         MethodInfo on = StaticMethod(mods, "On", bits, typeof(Character));
         // Resolve named flags once; do not couple this policy to a PoV release number
         // or to stored flags for effects disabled by PoV's live configuration.
-        var mappings = new (string Pov, CreatureModifierManager.ModifierMask Cm)[]
-        {
-            ("Swift", CreatureModifierManager.ModifierMask.Swift),
-            ("Furious", CreatureModifierManager.ModifierMask.AttackSpeed),
-            ("Armored", CreatureModifierManager.ModifierMask.Armored),
-            ("Hardy", CreatureModifierManager.ModifierMask.Regenerating),
-            ("Greedy", CreatureModifierManager.ModifierMask.Vampiric),
-            ("Steadfast", CreatureModifierManager.ModifierMask.Unflinching),
-            ("Piercing", CreatureModifierManager.ModifierMask.ArmorPiercing),
-            ("Burning", CreatureModifierManager.ModifierMask.Fire),
-            ("Chilling", CreatureModifierManager.ModifierMask.Frost),
-            ("Shocking", CreatureModifierManager.ModifierMask.Lightning),
-            ("Blink", CreatureModifierManager.ModifierMask.Blink),
-            ("Mirror", CreatureModifierManager.ModifierMask.Reflection),
-            ("Rotten", CreatureModifierManager.ModifierMask.ToxicAura),
-            ("Reeking", CreatureModifierManager.ModifierMask.ToxicAura)
-        };
-        var resolved = new (long Pov, CreatureModifierManager.ModifierMask Cm)[mappings.Length];
+        var resolved = new List<(long Pov, CreatureModifierManager.ModifierMask Cm)>();
         long seen = 0;
-        for (int i = 0; i < mappings.Length; i++)
+        void Add(string name, CreatureModifierManager.ModifierMask cm, bool optional = false)
         {
-            if (!Enum.IsDefined(bits, mappings[i].Pov))
-                throw new NotSupportedException("PoV modifier missing: " + mappings[i].Pov);
-            long value = ModifierValue(bits, Enum.Parse(bits, mappings[i].Pov));
+            if (!Enum.IsDefined(bits, name))
+            {
+                if (optional) return;
+                throw new NotSupportedException("PoV modifier missing: " + name);
+            }
+            long value = ModifierValue(bits, Enum.Parse(bits, name));
             if (value == 0 || (value & unchecked(value - 1)) != 0 || (seen & value) != 0)
-                throw new NotSupportedException("PoV modifier flag changed: " + mappings[i].Pov);
-            resolved[i] = (value, mappings[i].Cm);
+                throw new NotSupportedException("PoV modifier flag changed: " + name);
+            resolved.Add((value, cm));
             seen |= value;
         }
-        _modifierExclusions = resolved;
+
+        Add("Swift", CreatureModifierManager.ModifierMask.Swift);
+        Add("Furious", CreatureModifierManager.ModifierMask.AttackSpeed);
+        Add("Armored", CreatureModifierManager.ModifierMask.Armored);
+        Add("Hardy", CreatureModifierManager.ModifierMask.Regenerating);
+        Add("Greedy", CreatureModifierManager.ModifierMask.Vampiric);
+        Add("Steadfast", CreatureModifierManager.ModifierMask.Unflinching);
+        Add("Piercing", CreatureModifierManager.ModifierMask.ArmorPiercing);
+        Add("Burning", CreatureModifierManager.ModifierMask.Fire);
+        Add("Chilling", CreatureModifierManager.ModifierMask.Frost);
+        Add("Shocking", CreatureModifierManager.ModifierMask.Lightning);
+        Add("Blink", CreatureModifierManager.ModifierMask.Blink);
+        Add("Mirror", CreatureModifierManager.ModifierMask.Reflection);
+        Add("Rotten", CreatureModifierManager.ModifierMask.ToxicAura);
+        Add("Reeking", CreatureModifierManager.ModifierMask.ToxicAura);
+
+        // Older PoV builds lack some of these flags. Keep the remaining rules active.
+        Add("Deathward", CreatureModifierManager.ModifierMask.Soulbound, optional: true);
+        Add("Totemic", CreatureModifierManager.ModifierMask.Soulbound, optional: true);
+        Add("Quickened", CreatureModifierManager.ModifierMask.AttackSpeed, optional: true);
+        Add("SoulEater", CreatureModifierManager.ModifierMask.Reaping, optional: true);
+        Add("Revenant", CreatureModifierManager.ModifierMask.Deathward, optional: true);
+        Add("Spectral", CreatureModifierManager.ModifierMask.Spirit, optional: true); // Haunting
+        Add("Voidcaller", CreatureModifierManager.ModifierMask.Voidcaller, optional: true);
+
+        _modifierExclusions = resolved.ToArray();
         _activeModifiers = ModifierReader(on);
     }
 
@@ -652,6 +666,12 @@ internal static partial class CreaturePovCompatibility
             }
             _otherLevelProvider = false;
         }
-        finally { _checked = false; _rawHealthSupported = true; }
+        finally
+        {
+            _checked = false;
+            _rawHealthSupported = true;
+            try { RemoveEssenceRewards(); }
+            finally { RemoveModifierRewards(); }
+        }
     }
 }

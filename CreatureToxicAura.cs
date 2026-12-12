@@ -55,6 +55,7 @@ internal sealed class CreatureToxicAura : MonoBehaviour
             Destroy(visual);
         }
         Visuals.Clear();
+        CreatureSignalFx.Reset();
     }
 
     private void LateUpdate()
@@ -72,20 +73,14 @@ internal sealed class CreatureToxicAura : MonoBehaviour
                 return;
             }
 
-            if (effect == null) effect = CreaturePrefabRegistry.CreateToxicAuraVisual();
-            if (effect != null)
-            {
-                // The root is not parented to the creature: do not multiply its size twice.
-                effect.transform.localScale = new Vector3(radius, 0.5f, radius);
-            }
+            if (effect == null) effect = CreatureSignalFx.CreateAura(Foot(body.bounds), radius);
+            else effect.transform.localScale = new Vector3(radius, 1f, radius);
         }
 
-        if (effect != null && body != null)
-        {
-            Bounds bounds = body.bounds;
-            effect.transform.position = new Vector3(bounds.center.x, bounds.min.y + 0.1f, bounds.center.z);
-        }
+        if (effect != null && body != null) effect.transform.position = Foot(body.bounds);
     }
+
+    private static Vector3 Foot(Bounds bounds) => new(bounds.center.x, bounds.min.y + .1f, bounds.center.z);
 
     private void OnDisable() => ClearEffect();
 

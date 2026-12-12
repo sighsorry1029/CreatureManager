@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.4.0
+
+### Before you play
+
+**Update the server and all clients together.** The first time you start a local world or dedicated server with modifier defaults v2, CreatureManager backs up your existing `modifier.yml` as `modifier.v1.<UTC timestamp>.yml.bak` and installs the [new defaults](https://github.com/sighsorry1029/CreatureManager/blob/main/docs/defaults/modifier.yml). This includes edited and empty files, so previously disabled effects can return. Check the BepInEx log for the backup path.
+
+Copy the rules you want to keep into the new file. Keep `modifier-defaults-version.txt` alongside it when moving your configuration. Existing creatures keep their rolls. See the [upgrade guide](https://github.com/sighsorry1029/CreatureManager/blob/main/docs/user-guide.md#modifier-rules-and-upgrades) for details.
+
+- **Reflection** now sets its damage cap per rule. The fourth value in `reflection: 5, 0.1, 0.5, 25` caps each activation at 25 damage. Use 0 for no cap. Reapply any custom cap from the old config here.
+- **Corrosive** adds a value before the hit chance and duration. In `corrosive: 5, 0.5, 0.01, 0.5, 5`, equipped gear wears faster and the item with the lowest durability percentage loses an extra 1% of its maximum durability each second.
+- **Disruptive** now increases stamina and Eitr costs by 50% and 100% by default. Recovery is unaffected. **Blink** now requires 3 seconds of alert time. Loot, AI and Diagnostics settings move to sections 5, 6 and 7 automatically.
+
+### 40 combat modifiers
+
+Each group now has 10 effects. The default limit remains `Max4`. Choose `Max5` through `Max8` to let each successful group roll a second distinct effect. **Attack Speed** moves from Special to Offense.
+
+- **Offense** gains **Overwhelming**. Wounded creatures hit harder.
+- **Defense** gains **Defiant** and **Soulbound**. Defiant reduces incoming damage as health falls. Soulbound blocks damage while at least one glowing thread connects the creature to an ally. Break the links to make it vulnerable.
+- **Affliction** gains **Disorienting** and **Blinding**. One reverses movement controls and the other hides distant threats and their HUD markers. Automatic rolls keep these two effects separate.
+- **Special** gains **Homing**, **Voidcaller** and **Necromancer**. Homing rolls once for strong tracking on the first volley, with a 50% chance by default. Follow-up volleys always track weakly. Automatic rolls keep Homing separate from Undodgeable.
+- Voidcaller marks the farthest visible player in range who recently damaged it. Escape the circle or interrupt the cast to avoid being pulled. Necromancers revive fallen allies with their stars and modifiers. Revived creatures give no normal creature drops, kill Karma or Omen summons.
+
+### Combat and encounters
+
+- Fire, Frost and Lightning convert part of the original hit before resistances apply. Enraged boosts the remaining physical damage. Armored reduces physical damage, while Adaptive remembers the strongest element of the first elemental hit and resists it for 5 seconds.
+- Vampiric now heals for 100% by default, up from 30%. It uses direct health loss plus resistance-adjusted fire and poison damage on hit. Juggernaut can push you back even if your defenses absorb the hit.
+- Regular creatures display individual stars up to nine. Bosses and Enforcers get larger icons. New visual and sound effects signal modifier activations, casts and afflictions.
+- Restrict player target switching to bosses, Enforcers and listed prefabs, or increase the chance to switch to farther players. Target switching stays off by default.
+- New `karma.yml` files favor the Greydwarf Brute group over Bjorn by 2 to 1 in the Black Forest. A Jotun Witch and two warriors now hunt in MorkBorg. Existing Karma files are preserved.
+
+### Mod compatibility
+
+- With Path of Valheiman difficulty and creature rarity enabled, supported [PoV integrations](https://github.com/sighsorry1029/CreatureManager/blob/main/docs/pov-compatibility.md) use the higher of the two modifier counts for XP and loot bonuses. A matching CreatureManager element can supply an essence family when PoV has none.
+- Other mods can register custom attacks, projectiles and wild creature transformations through the [optional combat API](https://github.com/sighsorry1029/CreatureManager/blob/main/docs/custom-combat-api.md).
+
 ## 1.3.18
 
 - Karma no longer requires the killing blow. A player, tame or PlayerSpawned creature can qualify a death by dealing damage in the previous 60 seconds. Repeated hits from the same contributor refresh the record at most once per second, with one extra second of credit. Applying poison, fire or spirit damage can count; later automatic ticks do not refresh credit.

@@ -173,6 +173,7 @@ internal static partial class PovCompatibilityContracts
             CheckRawHealth(harness);
             CheckHud(pov, levelMode, harness);
             CheckModifierExclusions(pov, levelMode);
+            CheckModifierRewards(pov, levelMode, config);
             CheckBloodChallenges(harness, pov, bossType, levelMode);
             CheckBossModifiers(bossType, levelMode);
             Bridge.GetMethod("Reset", All)!.Invoke(null, null);
@@ -181,6 +182,9 @@ internal static partial class PovCompatibilityContracts
             Require(!ForeignLevels(), "cleanup restores PoV original cached getter");
             Require(!(bool)Bridge.GetProperty("HasHealthBridge", All)!.GetValue(null)!, "cleanup releases health delegates");
             Require(Bridge.GetField("_activeModifiers", All)!.GetValue(null) == null, "cleanup releases active modifier reader");
+            Require(Bridge.GetField("_essenceEnabled", All)!.GetValue(null) == null &&
+                !Harmony.HasAnyPatches("sighsorry.CreatureManager.PoV.ModifierRewards") &&
+                !Harmony.HasAnyPatches("sighsorry.CreatureManager.PoV.Essences"), "cleanup releases PoV reward hooks");
             Require(!(bool)cm.GetType("CreatureManager.CreaturePovHud", true)!.GetProperty("Enabled", All)!.GetValue(null)!, "HUD cleanup restores CM preference");
             Chainloader.PluginInfos.Add("fixture.other.levels", new PluginInfo());
             typeof(PluginInfo).GetProperty("Metadata")!.SetValue(Chainloader.PluginInfos["fixture.other.levels"],
@@ -217,13 +221,18 @@ internal static partial class PovCompatibilityContracts
         long CmBit(string name) => Convert.ToInt64(Enum.Parse(cmMask, name));
         MethodInfo get = Copy(Bridge.GetMethod("GetExcludedModifiers", All)!);
         long Excluded() => Convert.ToInt64(get.Invoke(null, new object[] { Actor }));
+        var additions = new[]
+        {
+            ("Deathward", "Soulbound"), ("Totemic", "Soulbound"), ("Quickened", "AttackSpeed"),
+            ("SoulEater", "Reaping"), ("Revenant", "Deathward"), ("Spectral", "Spirit"), ("Voidcaller", "Voidcaller")
+        }.Where(pair => Enum.IsDefined(foreignMask, pair.Item1)).ToArray();
         var expected = new[]
         {
             ("Swift", "Swift"), ("Furious", "AttackSpeed"), ("Armored", "Armored"),
             ("Hardy", "Regenerating"), ("Greedy", "Vampiric"), ("Steadfast", "Unflinching"),
             ("Piercing", "ArmorPiercing"), ("Burning", "Fire"), ("Chilling", "Frost"),
             ("Shocking", "Lightning"), ("Blink", "Blink"), ("Mirror", "Reflection"), ("Rotten", "ToxicAura"), ("Reeking", "ToxicAura")
-        };
+        }.Concat(additions).ToArray();
         var config = new ConfigFile(Path.Combine(Path.GetTempPath(), "CM-overlap-" + Guid.NewGuid() + ".cfg"), false) { SaveOnConfigSet = false };
         FieldInfo ordinaryOff = pov.GetType("PassiveTree.CreatureRarity", true)!.GetField("ModsOff")!;
         FieldInfo bossOff = pov.GetType("PassiveTree.BossStars", true)!.GetField("ModsOff")!;
@@ -255,6 +264,14 @@ internal static partial class PovCompatibilityContracts
             Require(Excluded() == (allCm & ~CmBit("Reflection") & ~CmBit("ToxicAura")), "ordinary live PoV exclusions are respected");
             Boss = true; bosses.Value = "blink, armored";
             Require(Excluded() == (allCm & ~CmBit("Blink") & ~CmBit("Armored")), "boss exclusions override ordinary exclusions");
+            bosses.Value = "deathward, furious";
+            long shared = (Enum.IsDefined(foreignMask, "Totemic") ? CmBit("Soulbound") : 0L) |
+                          (Enum.IsDefined(foreignMask, "Quickened") ? CmBit("AttackSpeed") : 0L);
+            Require((Excluded() & (CmBit("Soulbound") | CmBit("AttackSpeed"))) == shared,
+                "other active PoV effects still suppress shared CM candidates");
+            bosses.Value = "deathward, totemic, furious, quickened, haunting";
+            Require(Excluded() == (allCm & ~CmBit("Soulbound") & ~CmBit("AttackSpeed") & ~CmBit("Spirit")),
+                "disabling both sources restores each shared candidate and haunting disables Spectral");
             RarityWorking = false;
             Require(Excluded() == 0, "disabled PoV rarity does not suppress CM modifiers");
             RarityWorking = true; Boss = false; ordinary.Value = "";
@@ -274,19 +291,29 @@ internal static partial class PovCompatibilityContracts
                 foreach (var entry in entries) chanceType.GetMethod("Set", All)!.Invoke(result, new object[] { entry.Key, entry.Chance });
                 return result;
             }
-            long Roll(object chances, long excluded, float at)
+            long Roll(object chances, long excluded, float at, int maximum = 4)
             {
                 GroupRoll = at; GroupDraws = 0;
-                return Convert.ToInt64(select.Invoke(null, new[] { Actor, chances, Enum.ToObject(cmMask, excluded) }));
+                return Convert.ToInt64(select.Invoke(null, new[] { Actor, chances, Enum.ToObject(cmMask, excluded), maximum }));
             }
-            object mixed = Chances(("fire", 100f), ("spirit", 20f), ("reflection", 100f), ("deathward", 100f), ("toxicAura", 100f), ("swift", 100f));
-            Require(Roll(mixed, allCm, .1f) == (CmBit("Spirit") | CmBit("Deathward")), "eligible effects still roll across their original groups");
+            object mixed = Chances(("fire", 100f), ("enraged", 20f), ("reflection", 100f), ("defiant", 100f), ("toxicAura", 100f), ("swift", 100f));
+            Require(Roll(mixed, allCm, .1f) == (CmBit("Enraged") | CmBit("Defiant")), "eligible effects still roll across their original groups");
             Require(GroupDraws == 2, "fully excluded groups consume no RNG");
-            Require(Roll(mixed, allCm, .5f) == CmBit("Deathward"), "remaining 20 percent is not promoted to a guaranteed success");
+            Require(Roll(mixed, allCm, .5f) == CmBit("Defiant"), "remaining 20 percent is not promoted to a guaranteed success");
+            // Keep each affected group eligible for a second draw even when all new exclusions apply.
+            object expanded = Chances(("enraged", 100f), ("attackSpeed", 100f), ("spirit", 100f),
+                ("defiant", 100f), ("soulbound", 100f), ("deathward", 100f),
+                ("omen", 100f), ("reaping", 100f), ("voidcaller", 100f));
+            long expandedMask = Roll(expanded, Excluded(), 0f, 8);
+            Require((expandedMask & allCm) == 0 && GroupDraws >= 3, "expanded exclusions hold for both Max8 passes");
+            if (!Enum.IsDefined(foreignMask, "Spectral"))
+                Require((expandedMask & CmBit("Spirit")) != 0, "PoV without Haunting leaves CM Spirit eligible");
             Require(Roll(Chances(("fire", 100f)), allCm, 0f) == 0 && GroupDraws == 0, "even YAML 100 percent cannot select an excluded automatic effect");
             object weighted = Chances(("fire", 100f), ("spirit", 100f), ("armorPiercing", 100f));
             Require(Roll(weighted, CmBit("Fire"), .25f) == CmBit("Spirit") &&
                     Roll(weighted, CmBit("Fire"), .75f) == CmBit("ArmorPiercing"), "excluded weights are removed before normalization");
+            Require(Roll(weighted, CmBit("Fire"), 0f, 8) == (CmBit("Spirit") | CmBit("ArmorPiercing")) && GroupDraws == 2,
+                "PoV exclusion also applies to the second pick at Max8");
             Require(Roll(weighted, CmBit("Fire"), 1f) == CmBit("ArmorPiercing"), "upper RNG bound retains only an eligible final candidate");
             Require(Roll(Chances(("blink", 100f)), allCm, 0f) == 0 &&
                     Roll(Chances(("blink", 100f)), allCm & ~CmBit("Blink"), 0f) == CmBit("Blink"), "dungeon exception reaches actual group selection");
@@ -319,7 +346,7 @@ internal static partial class PovCompatibilityContracts
         finally
         {
             reader.SetValue(null, realReader); ordinaryOff.SetValue(null, savedOrdinary); bossOff.SetValue(null, savedBoss);
-            SetInt(Data, "pt.crmod", 0); SetBool(Data, Key("AppliedKey"), false);
+            SetPovMask(0); SetBool(Data, Key("AppliedKey"), false);
             Interior = true; Boss = RarityWorking = Owner = ConfigReady = true; LevelReady = false;
             GroupRoll = .5f; mode.SetSerializedValue("Full");
         }
@@ -453,36 +480,24 @@ internal static partial class PovCompatibilityContracts
         clear();
     }
 
+    private static long HudMask, HudFuse;
+    private static IEnumerable<CodeInstruction> HudMaskBody() => new[] { new CodeInstruction(OpCodes.Ldsfld, AccessTools.Field(typeof(PovCompatibilityContracts), nameof(HudMask))), new CodeInstruction(OpCodes.Ret) };
+    private static IEnumerable<CodeInstruction> HudFuseBody() => new[] { new CodeInstruction(OpCodes.Ldsfld, AccessTools.Field(typeof(PovCompatibilityContracts), nameof(HudFuse))), new CodeInstruction(OpCodes.Ret) };
+    private static IEnumerable<CodeInstruction> EmptyTextBody() => new[] { new CodeInstruction(OpCodes.Ldstr, ""), new CodeInstruction(OpCodes.Ret) };
+
     private static void CheckHud(Assembly pov, ConfigEntryBase mode, Harmony harness)
     {
         Type hud = Bridge.Assembly.GetType("CreatureManager.CreaturePovHud", true)!;
         MethodInfo draw = pov.GetType("PassiveTree.UI.AilmentHudBridge", true)!.GetMethod("Draw", All)!;
         var original = PatchProcessor.GetOriginalInstructions(draw);
         var registrations = Harmony.GetPatchInfo(draw);
-        Require(registrations.Postfixes.Any(p => p.PatchMethod.DeclaringType == hud), "status placement runs after PoV has drawn its live statuses");
-        Require(!registrations.Transpilers.Any(p => p.PatchMethod.DeclaringType == hud), "original status drawing/health body is unchanged");
+        Require(registrations != null && registrations.Postfixes.Any(p => p.PatchMethod.DeclaringType == hud), "status placement runs after PoV has drawn its live statuses");
+        Require(!registrations!.Transpilers.Any(p => p.PatchMethod.DeclaringType == hud), "original status drawing/health body is unchanged");
         MethodInfo apply = pov.GetType("PathOfValheiman.AilmentHud.AilmentHudView", true)!.GetMethod("Apply", All)!;
         bool rejected = false;
         try { hud.GetMethod("RequireCall", All)!.Invoke(null, new object[] { typeof(PovCompatibilityContracts).GetMethod(nameof(HudClock), All)!, apply }); }
         catch (TargetInvocationException ex) when (ex.InnerException is NotSupportedException) { rejected = true; }
         Require(rejected, "unknown status lifecycle contract rejected");
-        MethodInfo rowCount = hud.GetMethod("RowCount", All)!, height = hud.GetMethod("Height", All)!, position = hud.GetMethod("IconPosition", All)!;
-        foreach (int count in new[] { 0, 1, 3, 4, 5, 7, 8, 9, 12, 26, 30, 46, 50 })
-        {
-            int rows = (int)rowCount.Invoke(null, new object[] { count })!;
-            Require(rows == (count == 0 ? 0 : (count - 1) / 4 + 1), "no blank or truncated rows for count " + count);
-            float h = (float)height.Invoke(null, new object[] { count, false })!;
-            Require(count != 0 || h == 0f, "empty combined HUD has no reserved height");
-            var occupied = new HashSet<string>();
-            for (int i = 0; i < count; i++)
-            {
-                Vector2 xy = (Vector2)position.Invoke(null, new object[] { i, count })!;
-                Require(xy.x <= 0 && xy.x >= -54 && xy.y <= 0 && -xy.y + 17 <= h, "icon within four-column bounds");
-                Require(occupied.Add(xy.x + ":" + xy.y), "unique icon slot");
-                if (i == count - 1 || (i + 1) % 4 == 0) Require(xy.x == 0, "each row independently right-aligned");
-            }
-        }
-        Require((float)height.Invoke(null, new object[] { 0, true })! == 20f, "star-only badge reserves just its height");
         // Run the production snapshot reader with only native clock/sprites and
         // the active-effect source substituted; PoV's real display config is live.
         FieldInfo source = hud.GetField("_modifiers", All)!, tile = hud.GetField("_tile", All)!;
@@ -492,17 +507,39 @@ internal static partial class PovCompatibilityContracts
         object? savedDisplay = display.GetValue(null);
         var config = new ConfigFile(Path.Combine(Path.GetTempPath(), "CM-Hud-" + Guid.NewGuid() + ".cfg"), false) { SaveOnConfigSet = false };
         ConfigEntryBase choice = Bind(config, display, "Icons");
+        Type? fusion = pov.GetType("PassiveTree.RarityFusion");
+        var fusionInputs = new Harmony("CM.tests.PoV.fusionInputs");
+        FieldInfo? packField = foreignHud.GetField("Pack", All);
+        object? oldPack = packField?.GetValue(null);
+        ConfigEntryBase? packChoice = null;
         BeginIconFixtures(hud, harness);
         try
         {
+            if (fusion != null)
+            {
+                MethodInfo shelve = pov.GetType("PassiveTree.UI.AilmentHudBridge", true)!.GetMethod("Shelve", All)!;
+                Require(Harmony.GetPatchInfo(shelve)?.Prefixes.Any(p => p.PatchMethod.DeclaringType == hud) == true,
+                    "borrowed status slots are reset before a view returns to the PoV pool");
+                packChoice = Bind(config, packField!, "New");
+                Type mods = pov.GetType("PassiveTree.RarityMods", true)!;
+                fusionInputs.Patch(mods.GetMethod("On", All)!, transpiler: new HarmonyMethod(typeof(PovCompatibilityContracts), nameof(HudMaskBody)));
+                fusionInputs.Patch(fusion.GetMethod("Stored", All)!, transpiler: new HarmonyMethod(typeof(PovCompatibilityContracts), nameof(HudFuseBody)));
+                foreach (var method in new[] { mods.GetMethod("NameOf", All), mods.GetMethod("HintOf", All),
+                    fusion.GetNestedType("Recipe", All)!.GetProperty("Shown")!.GetGetMethod(),
+                    fusion.GetNestedType("Recipe", All)!.GetProperty("Hint")!.GetGetMethod() })
+                    fusionInputs.Patch(method, transpiler: new HarmonyMethod(typeof(PovCompatibilityContracts), nameof(EmptyTextBody)));
+            }
+            HudMask = -1L; HudFuse = 0;
             Type rowType = hud.GetNestedType("Row", All)!;
             MethodInfo read = Copy(hud.GetMethod("Read", All)!);
             Type hudData = typeof(EnemyHud).GetNestedType("HudData", All)!;
             object newHud() { object value = FormatterServices.GetUninitializedObject(hudData); hudData.GetField("m_gui", All)!.SetValue(value, New<GameObject>()); return value; }
             Sprite sprite = New<Sprite>();
             int reads = 0;
-            source.SetValue(null, (Func<Character, long>)(_ => { reads++; return -1L; }));
+            source.SetValue(null, (Func<Character, long>)(_ => { reads++; return HudMask; }));
             tile.SetValue(null, (Func<int, Sprite>)(_ => sprite));
+            var foreignBits = pov.GetType("PassiveTree.RarityMods+Mod", true)!;
+            int count = Enum.GetNames(foreignBits).Length - 1;
             foreach (string selection in new[] { "Icons", "IconsAndNames", "Names", "ColouredStars", "VanillaStars", "Nothing", "ColouredStarsAndNames" })
             {
                 choice.SetSerializedValue(selection);
@@ -510,7 +547,7 @@ internal static partial class PovCompatibilityContracts
                 object data = newHud();
                 HudTime = 1;
                 object result = read.Invoke(null, new object[] { Actor, data })!;
-                Require(((System.Collections.IList)rowType.GetField("Sprites", All)!.GetValue(result)!).Count > 6,
+                Require(((System.Collections.IList)rowType.GetField("Sprites", All)!.GetValue(result)!).Count == count,
                     "all modifier icons preserved regardless of PoV display: " + selection);
             }
             hud.GetMethod("ClearRows", All)!.Invoke(null, null);
@@ -524,10 +561,36 @@ internal static partial class PovCompatibilityContracts
             Require(reads == 2, "active effect policy is read again after refresh deadline");
             hudData.GetField("m_isMount", All)!.SetValue(cachedHud, true);
             Require(read.Invoke(null, new object[] { Actor, cachedHud }) == null, "mount HUD remains outside takeover");
+            if (fusion != null)
+            {
+                var cached = (System.Collections.IDictionary)hud.GetField("OwnedIcons", All)!.GetValue(null)!;
+                var rowHud = newHud();
+                HudMask = Convert.ToInt64(Enum.Parse(foreignBits, "Swift, Charger"));
+                source.SetValue(null, (Func<Character, long>)(_ => HudMask));
+                System.Collections.IList Sprites()
+                {
+                    HudTime++;
+                    return (System.Collections.IList)rowType.GetField("Sprites", All)!.GetValue(read.Invoke(null, new[] { Actor, rowHud }))!;
+                }
+                var sprites = Sprites();
+                object? first = sprites[0];
+                Require(sprites.Count == 2 && cached.Contains("PassiveTree.enemymod2.swift.png"), "new pack uses both ordinary components");
+                packChoice!.SetSerializedValue("Classic");
+                sprites = Sprites();
+                Require(sprites.Count == 2 && !ReferenceEquals(first, sprites[0]) && cached.Contains("PassiveTree.enemymod.swift.png"),
+                    "live pack switch updates an unchanged mask");
+                int id = Convert.ToInt32(Enum.Parse(fusion.GetNestedType("Fuse", All)!, "Stampede"));
+                HudFuse = 1L << (id - 1);
+                Require(Sprites().Count == 1 && cached.Contains("PassiveTree.enemymod2.stampede.png"), "same-mask fusion replaces both component icons");
+                HudFuse = 0;
+                Require(Sprites().Count == 2, "removed fusion restores the two ordinary icons");
+                packChoice.SetSerializedValue("New");
+            }
             CheckIconFixtures(hud, read, newHud, source, rowType);
         }
         finally
         {
+            fusionInputs.UnpatchSelf(); packField?.SetValue(null, oldPack);
             source.SetValue(null, savedSource); tile.SetValue(null, savedTile); display.SetValue(null, savedDisplay);
             hud.GetMethod("ClearRows", All)!.Invoke(null, null);
             EndIconFixtures(hud);
@@ -539,7 +602,7 @@ internal static partial class PovCompatibilityContracts
             Require(ForeignLevels() == (selection == "Full"), "display does not alter gameplay ownership: " + selection);
         }
         Require((bool)hud.GetMethod("IconsPrefix", All)!.Invoke(null, new object?[] { null })!, "unmanaged HUD preserves PoV fallback");
-        System.Console.WriteLine("PoV HUD contracts passed: original DLL adapter installation, unchanged status drawing body, invalid lifecycle rejection, 0/1/4/5/8/9/12/26/30 packed slots, star-only height, all seven PoV display modes, throttled live reads, mount/fallback and unchanged level ownership. Unity rendering not executed.");
+        System.Console.WriteLine("PoV HUD contracts passed: original DLL adapter installation, unchanged status drawing body, invalid lifecycle rejection, all seven PoV display modes, throttled live reads, mount/fallback and unchanged level ownership. Unity rendering not executed.");
     }
 
     private static void CheckRejectedContracts(Type loot)

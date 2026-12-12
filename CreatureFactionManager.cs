@@ -451,7 +451,7 @@ internal static class CreatureFactionManager
         return IsVanillaFactionEnemy(factionA, factionB) || IsVanillaFactionEnemy(factionB, factionA);
     }
 
-    private static Character.Faction GetSynchronizedFaction(ZDO zdo, Character prefab)
+    internal static Character.Faction GetSynchronizedFaction(ZDO zdo, Character prefab)
     {
         string name = zdo.GetString(FactionHash, "");
         if (!string.IsNullOrWhiteSpace(name) && TryGetFaction(name, out Character.Faction faction)) return faction;

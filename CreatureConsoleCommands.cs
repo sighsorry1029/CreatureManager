@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using TMPro;
 using UnityEngine;
 
@@ -8,6 +9,18 @@ namespace CreatureManager;
 
 internal static class CreatureConsoleCommands
 {
+    private static readonly ConditionalWeakTable<Humanoid, Func<bool, bool>> PendingLoadoutSpawns = new();
+
+    internal static bool CompletePendingLoadoutSpawn(Character character, bool started)
+    {
+        if (character is Humanoid humanoid && PendingLoadoutSpawns.TryGetValue(humanoid, out var finish))
+        {
+            PendingLoadoutSpawns.Remove(humanoid);
+            return finish(started);
+        }
+        return true;
+    }
+
     private enum SpawnAutocompleteField
     {
         None,
@@ -46,7 +59,7 @@ internal static class CreatureConsoleCommands
             optionsFetcher: GetFullDomainOptions);
         SpawnCommand = new Terminal.ConsoleCommand(
             SpawnCommandName,
-            $"Spawn a creature with optional modifiers and an exact trailing level from 1 to {MaximumCommandSpawnLevel}. Usage: cm:spawn <prefab> [modifier1,modifier2,modifier3,modifier4] [level]",
+            $"Spawn a creature with optional modifiers and an exact trailing level from 1 to {MaximumCommandSpawnLevel}. Usage: cm:spawn <prefab> [modifier1,modifier2,...] [level]",
             Spawn,
             isCheat: true,
             isNetwork: true,
@@ -248,7 +261,7 @@ internal static class CreatureConsoleCommands
             }
         }
 
-        if (selected.Count >= 4)
+        if (selected.Count >= CreatureModifierManager.MaxActiveModifiers)
         {
             return EmptyAutocompleteOptions;
         }
@@ -437,18 +450,50 @@ internal static class CreatureConsoleCommands
         }
 
         Character? character = spawned.GetComponent<Character>();
-        if (character == null ||
-            !CreatureModifierManager.TryApplyForcedModifiers(character, modifiers, out error) ||
-            !CreatureLevelManager.TryApplyForcedLevel(character, level, out error))
+        if (character is Humanoid humanoid && CreatureAttackLoadout.AwaitingLoadout(humanoid) &&
+            modifiers.Exists(key => key.Equals("homing", StringComparison.OrdinalIgnoreCase) ||
+                                    key.Equals("enraged", StringComparison.OrdinalIgnoreCase)))
         {
-            CleanupFailedSpawn(spawned);
-            reply(error.Length > 0 ? error : $"Failed to initialize '{prefabName}'.");
+            ZNetView view = humanoid.m_nview;
+            if (!humanoid.isActiveAndEnabled || !view || !view.IsValid() || !view.IsOwner())
+            {
+                CleanupFailedSpawn(spawned);
+                reply($"Cannot initialize the loadout of '{prefabName}'.");
+                return;
+            }
+            ZDOID created = view.GetZDO().m_uid;
+            PendingLoadoutSpawns.Add(humanoid, started =>
+            {
+                if (!started || !view || !view.IsValid() || view.GetZDO().m_uid != created)
+                {
+                    reply($"'{prefabName}' disappeared before its attack loadout was ready.");
+                    return false;
+                }
+                // A nearby client can have received ownership since this server created the admin's spawn.
+                if (!view.IsOwner() && ZNet.instance && ZNet.instance.IsServer() && ZNetScene.instance &&
+                    ZNetScene.instance.FindInstance(created) == spawned) view.ClaimOwnership();
+                return FinishSpawn();
+            });
             return;
         }
+        FinishSpawn();
 
-        CreatureManagerCharacterLifecycle.ApplyLevelAndModifiers(character);
-        string modifierText = modifiers.Count > 0 ? string.Join(", ", modifiers) : "none";
-        reply($"Spawned {prefab.name} at level {level} with modifiers: {modifierText}.");
+        bool FinishSpawn()
+        {
+            if (character == null ||
+                !CreatureModifierManager.TryApplyForcedModifiers(character, modifiers, out error) ||
+                !CreatureLevelManager.TryApplyForcedLevel(character, level, out error))
+            {
+                CleanupFailedSpawn(spawned);
+                reply(error.Length > 0 ? error : $"Failed to initialize '{prefabName}'.");
+                return false;
+            }
+
+            CreatureManagerCharacterLifecycle.ApplyLevelAndModifiers(character);
+            string modifierText = modifiers.Count > 0 ? string.Join(", ", modifiers) : "none";
+            reply($"Spawned {prefab.name} at level {level} with modifiers: {modifierText}.");
+            return true;
+        }
     }
 
     private static void CleanupFailedSpawn(GameObject spawned)
@@ -609,7 +654,7 @@ internal static class CreatureConsoleCommands
         error = "";
         if (prefabName.Length == 0)
         {
-            error = "Syntax: cm:spawn <prefab> [modifier1,modifier2,modifier3,modifier4] [level]";
+            error = "Syntax: cm:spawn <prefab> [modifier1,modifier2,...] [level]";
             return false;
         }
 

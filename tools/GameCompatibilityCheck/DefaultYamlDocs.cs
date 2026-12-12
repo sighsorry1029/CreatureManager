@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
+using System.Runtime.Serialization;
 using System.Text;
 using Mono.Cecil;
 using MonoMod.Utils;
@@ -22,7 +24,7 @@ internal static class DefaultYamlDocs
         var templates = new[]
         {
             ("levels.yml", "CreatureDomainManager", "BuildDefaultLevelOverrideYaml"),
-            ("modifier.yml", "CreatureDomainManager", "BuildDefaultModifierYaml"),
+            ("modifier.yml", "CreatureDomainManager", "BuildValidatedModifierDefaults"),
             ("karma.yml", "CreatureKarmaManager", "BuildDefaultYaml"),
             ("factions.yml", "CreatureFactionManager", "BuildDefaultOverrideYaml"),
             ("creatures.yml", "CreatureDomainManager", "BuildDefaultOverrideYaml"),
@@ -59,36 +61,112 @@ internal static class DefaultYamlDocs
 
     private static void CheckModifierFileCreation(Assembly plugin, string freshTemplate)
     {
-        MethodInfo ensure = Copy(plugin.GetType("CreatureManager.CreatureDomainManager", true)!
-            .GetMethod("EnsureModifierFile", Static)!);
+        MethodInfo install = plugin.GetType("CreatureManager.CreatureModifierDefaults", true)!.GetMethod("Install", Static)!;
+        Func<string> defaults = () => freshTemplate;
         string directory = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "CM-modifiers-" + Guid.NewGuid())).FullName;
         string path = Path.Combine(directory, "modifier.yml");
+        string marker = Path.Combine(directory, "modifier-defaults-version.txt");
+        string? Install(Func<string>? template = null)
+        {
+            object?[] args = { path, template ?? defaults, null };
+            install.Invoke(null, args);
+            return (string?)args[2];
+        }
+        void Require(bool test, string message)
+        {
+            if (!test) throw new InvalidOperationException("Modifier defaults v2: " + message);
+        }
+        string[] Backups() => Directory.GetFiles(directory, "*.yml.bak");
+        const string stamp = "20261212-120000-0000000";
+        string pendingBackup = Path.Combine(directory, $"modifier.v1.{stamp}.yml.bak");
+        byte[] user = { 0xff, 0xfe, 35, 0, 72, 0, 13, 0, 10, 0 };
         try
         {
-            foreach (string existing in new[] { "levels.reference.yml", "levels.yml", "levels_pack.yaml", "karma.yml" })
+            string original = Path.Combine(directory, "levels.yml");
+            File.WriteAllText(original, "Troll: {modifiers: []}");
+            Require(Install() == null && File.ReadAllText(path) == freshTemplate && File.ReadAllText(marker) == "2" &&
+                    Backups().Length == 0, "fresh install");
+            foreach (byte[] legacy in new[] { Array.Empty<byte>(), Encoding.UTF8.GetBytes("# disabled"),
+                         Encoding.UTF8.GetBytes("Troll: {modifiers: []}"), user })
             {
-                string original = Path.Combine(directory, existing);
-                const string custom = "# User removed all modifier rolls.\n";
-                File.WriteAllText(original, custom);
-                ensure.Invoke(null, new object[] { path });
-                string created = File.ReadAllText(path);
-                if (Normalize(created) != freshTemplate || File.ReadAllText(original) != custom)
-                    throw new InvalidOperationException("Missing modifier defaults or modified user file with " + existing);
-                foreach (string userFile in new[] { "", "# keep empty", "Troll: {modifiers: []}" })
-                {
-                    File.WriteAllText(path, userFile);
-                    ensure.Invoke(null, new object[] { path });
-                    if (File.ReadAllText(path) != userFile)
-                        throw new InvalidOperationException("Existing modifier.yml was overwritten.");
-                }
-                File.Delete(path);
-                File.Delete(original);
+                File.Delete(marker);
+                File.WriteAllBytes(path, legacy);
+                string? backup = Install();
+                Require(backup != null && File.ReadAllBytes(backup).SequenceEqual(legacy) &&
+                        File.ReadAllText(path) == freshTemplate && File.ReadAllText(marker) == "2", "byte-exact legacy backup");
+                File.Delete(backup!);
+                File.WriteAllBytes(path, user);
+                Require(Install() == null && File.ReadAllBytes(path).SequenceEqual(user) && Backups().Length == 0,
+                    "completion survives edits and moving the backup");
             }
+            File.Delete(path);
+            Require(Install() == null && File.ReadAllText(path) == freshTemplate, "deleted active file recreated");
+            File.WriteAllBytes(path, user);
+            File.WriteAllText(marker, "1");
+            using (new FileStream(Path.Combine(directory, "cache", "modifier-defaults.lock"), FileMode.Open,
+                       FileAccess.ReadWrite, FileShare.None))
+            {
+                try { Install(); throw new Exception("concurrent migration acquired the lock"); }
+                catch (TargetInvocationException ex) when (ex.InnerException is IOException) { }
+                Require(File.ReadAllText(marker) == "1" && File.ReadAllBytes(path).SequenceEqual(user) && Backups().Length == 0,
+                        "busy lock leaves pending work to the owner");
+            }
+            try { Install(() => throw new InvalidDataException("test invalid template")); throw new Exception("accepted invalid defaults"); }
+            catch (TargetInvocationException ex) when (ex.InnerException is InvalidDataException) { }
+            Require(File.ReadAllBytes(path).SequenceEqual(user) && File.ReadAllText(marker).StartsWith("pending-v2 ") &&
+                    Backups().Length == 0, "interruption before swap preserves the original");
+            string retryBackup = Install()!;
+            Require(File.ReadAllBytes(retryBackup).SequenceEqual(user) && File.ReadAllText(marker) == "2", "retry completes");
+            File.Move(retryBackup, pendingBackup);
+            File.WriteAllText(marker, "pending-v2 " + stamp);
+            File.WriteAllText(path, "edited after replacement");
+            Require(Install() == pendingBackup && Backups().Length == 1 && File.ReadAllText(path) == "edited after replacement" &&
+                    File.ReadAllText(marker) == "2", "interruption after swap preserves later edits");
+            File.WriteAllText(marker, "pending-v2 " + stamp);
+            File.Delete(path);
+            Require(Install() == pendingBackup && File.ReadAllText(path) == freshTemplate && File.ReadAllBytes(pendingBackup).SequenceEqual(user),
+                    "missing active file after replacement retains the backup");
+            File.WriteAllText(path, "fresh edit");
+            File.WriteAllText(marker, "pending-v2 new");
+            Require(Install() == null && File.ReadAllText(path) == "fresh edit" && Backups().Length == 1,
+                    "fresh installation interrupted after creation");
+            File.WriteAllText(marker, "3");
+            Require(Install() == null && File.ReadAllText(marker) == "3" && File.ReadAllText(path) == "fresh edit",
+                    "future defaults version");
+            File.WriteAllText(marker, "pending-v2 ../levels.yml");
+            try { Install(); throw new Exception("accepted malformed marker"); }
+            catch (TargetInvocationException ex) when (ex.InnerException is InvalidDataException) { }
+            Require(File.ReadAllText(original) == "Troll: {modifiers: []}" && File.ReadAllText(path) == "fresh edit",
+                    "unknown marker preserves data");
+            CheckModifierInstallRole(plugin);
+            System.Console.WriteLine("Modifier defaults v2: local world selection, fresh install, byte-exact backups, retries, edits and future versions passed.");
         }
         finally
         {
-            foreach (string file in Directory.GetFiles(directory)) File.Delete(file);
-            Directory.Delete(directory);
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    private static int selectedWorlds;
+    private static void SelectedWorld() => selectedWorlds++;
+
+    private static void CheckModifierInstallRole(Assembly plugin)
+    {
+        MethodInfo postfix = plugin.GetType("CreatureManager.CreatureManagerLocalModifierDefaultsPatch", true)!.GetMethod("Postfix", Static)!;
+        using var body = new DynamicMethodDefinition(postfix);
+        body.Definition.Body.Instructions.Single(i => i.Operand is MethodReference { Name: "PrepareLocalWorldModifiers" })
+            .Operand = body.Module.ImportReference(typeof(DefaultYamlDocs).GetMethod(nameof(SelectedWorld), Static)!);
+        MethodInfo hook = body.Generate();
+        var world = (World)FormatterServices.GetUninitializedObject(typeof(World));
+        selectedWorlds = 0;
+        foreach (bool server in new[] { false, true })
+        foreach (World? selected in new World?[] { null, world })
+        foreach (bool ran in new[] { false, true })
+        {
+            int before = selectedWorlds;
+            hook.Invoke(null, new object?[] { server, selected, ran });
+            if (selectedWorlds != before + (ran && server && selected != null ? 1 : 0))
+                throw new InvalidOperationException("Unexpected local modifier defaults migration for role.");
         }
     }
 

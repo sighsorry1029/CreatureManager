@@ -69,15 +69,24 @@ internal static class Program
         ReapingContracts.Run(plugin);
         ReflectionContracts.Run(plugin);
         ModifierEffectContracts.Run(plugin);
+        AfflictionContracts.Run(plugin);
         ToxicAuraContracts.Run(plugin);
+        VampiricContracts.Run(plugin);
         FrozenKingContracts.Run(plugin);
         LevelModeContracts.Run(plugin);
         BossBlockerContracts.Run(plugin);
         ModifierLimitContracts.Run(plugin);
+        HomingContracts.Run(plugin);
+        NecromancerContracts.Run(plugin);
+        NecromancerRewardContracts.Run(plugin);
+        NecromancerWireContracts.Run(plugin);
+        VoidcallerContracts.Run(plugin);
         EnforcerSummonContracts.Run(plugin);
         DungeonPlacementContracts.Run(plugin);
         SpawnBlockerContracts.Run(plugin);
         DungeonBlinkContracts.Run(plugin);
+        CustomCombatContracts.Run(plugin);
+        HudLayoutContracts.Run(plugin);
         EpicMmoHudContracts.Run(plugin);
         TargetingContracts.Run(plugin);
         if (Failures == 0) DefaultYamlDocs.Run(plugin);
@@ -170,8 +179,10 @@ internal static class Program
                     foreach (MethodInfo patch in methods.Where(m => m.Name == "Prefix" || m.Name == "Postfix" || m.Name == "Finalizer")) CheckParameters(target, patch);
                     MethodInfo? transpiler = methods.FirstOrDefault(m => m.Name == "Transpiler");
                     if (transpiler == null) continue;
-                    var original = PatchProcessor.GetOriginalInstructions(target);
-                    object?[] arguments = transpiler.GetParameters().Select(p => p.ParameterType == typeof(MethodBase) ? (object)target : original).ToArray();
+                    var generator = new DynamicMethod("HarmonyContract", typeof(void), Type.EmptyTypes).GetILGenerator();
+                    var original = PatchProcessor.GetOriginalInstructions(target, generator);
+                    object?[] arguments = transpiler.GetParameters().Select(p => p.ParameterType == typeof(MethodBase) ? (object)target :
+                        p.ParameterType == typeof(ILGenerator) ? generator : (object)original).ToArray();
                     var rewritten = ((IEnumerable<CodeInstruction>)transpiler.Invoke(null, arguments)!).ToList();
                     if (rewritten.Count <= original.Count) Fail("Transpiler did not inject instructions: " + type.FullName + " -> " + target.Name);
                     transpilers++;

@@ -100,6 +100,7 @@ internal static class RecentContributionContracts
             Require(!MatchesFrozen(), "recovery invalidates the prior animated death");
             Hit(42, 10 * second, ally, false);
             Require(!Has(Read(42, 11 * second), "HasPlayer") && Has(Read(42, 11 * second), "HasAlly"), "new session's first pet cannot resurrect a player");
+            CheckVoidcaller(plugin);
         }
         finally
         {
@@ -110,5 +111,47 @@ internal static class RecentContributionContracts
             manField.SetValue(null, manBefore);
         }
         System.Console.WriteLine("OK recent Karma/Omen contributions: original ZDO revisions, refresh/grace boundaries, authority handoff, RPC, conflicts and animated death snapshots");
+    }
+
+    private static void CheckVoidcaller(Assembly plugin)
+    {
+        Type gate = plugin.GetType("CreatureManager.CreatureVoidcaller", true)!;
+        MethodInfo Method(string name) => gate.GetMethod(name, All)!;
+        var write = (Action<ZDO, long, long, ZDOID>)Method("RecordAttack").CreateDelegate(typeof(Action<ZDO, long, long, ZDOID>));
+        var read = (Func<ZDO, long, byte[]?>)Method("ReadAttackers").CreateDelegate(typeof(Func<ZDO, long, byte[]>));
+        var eligible = (Func<byte[]?, ZDOID, long, bool>)Method("IsRecentAttacker").CreateDelegate(typeof(Func<byte[], ZDOID, long, bool>));
+        const long second = TimeSpan.TicksPerSecond;
+        const long session = 51;
+        var caster = new ZDO { m_uid = new ZDOID(512, 100) };
+        var nextOwner = new ZDO { m_uid = caster.m_uid, OwnerRevision = 2 };
+        ZDOID archer = new(513, 1), melee = new(514, 1), spectator = new(513, 2);
+        bool Qualifies(ZDOID player, long now) => eligible(read(nextOwner, session), player, now);
+        void Require(bool ok, string message) { if (!ok) throw new InvalidOperationException("Voidcaller: " + message); }
+
+        Require(!Qualifies(archer, second), "idle caster has no eligible attackers");
+        write(caster, session, second, archer);
+        uint revision = caster.DataRevision;
+        write(caster, session, second, archer);
+        Require(caster.DataRevision == revision, "direct and elemental components share one write");
+        write(caster, session, 10 * second, melee);
+        Require(Qualifies(archer, 61 * second) && Qualifies(melee, 61 * second) && !Qualifies(spectator, 61 * second),
+            "distinct player IDs survive handoff and a later melee hit does not displace the archer");
+        Require(!Qualifies(archer, 61 * second + 1) && Qualifies(melee, 61 * second + 1) && !Qualifies(melee, 9 * second),
+            "independent expiry at exactly 60 seconds without Karma grace or future hits");
+
+        write(nextOwner, session, 65 * second, archer);
+        write(nextOwner, session, 65 * second, melee);
+        Require(Qualifies(archer, 125 * second) && Qualifies(melee, 125 * second),
+            "different players hitting in the same tick both refresh");
+        Require(read(caster, session + 1) == null, "a restarted server cannot reuse old hits");
+        write(caster, session + 1, 66 * second, melee);
+        Require(!eligible(read(caster, session + 1), archer, 67 * second), "new session starts with one attacker");
+        int key = (int)gate.GetField("AttackersKey", All)!.GetValue(null)!;
+        caster.Set(key, new byte[29]);
+        Require(read(caster, session + 1) == null, "malformed fields fail closed");
+        write(caster, session, second, melee);
+        Method("ClearAttackers").Invoke(null, new object[] { caster });
+        Require(!Qualifies(melee, second), "replacement modifiers begin with no combat history");
+        System.Console.WriteLine("OK Voidcaller attackers: distinct IDs, simultaneous hits, 60-second expiry, handoff, session and modifier reset.");
     }
 }

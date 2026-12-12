@@ -133,7 +133,6 @@ internal static class CreatureManagerZNetSceneAwakePatch
     private static void Postfix(ZNetScene __instance)
     {
         CreaturePrefabRegistry.RegisterPendingPrefabs(__instance);
-        CreaturePrefabRegistry.RegisterToxicAuraEffect(__instance);
         CreatureDomainManager.NotifyGameDataAvailable();
     }
 }
@@ -145,6 +144,15 @@ internal static class CreatureManagerZNetAwakePatch
     {
         CreatureLevelManager.RegisterRpcs();
         CreatureKarmaManager.RegisterRpcs();
+    }
+}
+
+[HarmonyPatch(typeof(ZNet), nameof(ZNet.SetServer), typeof(bool), typeof(bool), typeof(bool), typeof(string), typeof(string), typeof(World))]
+internal static class CreatureManagerLocalModifierDefaultsPatch
+{
+    private static void Postfix(bool server, World world, bool __runOriginal)
+    {
+        if (__runOriginal && server && world != null) CreatureDomainManager.PrepareLocalWorldModifiers();
     }
 }
 
@@ -652,7 +660,8 @@ internal enum CreatureSpawnSourceKind
     Breeding = 4,
     Egg = 5,
     Growup = 6,
-    TamedRestore = 7
+    TamedRestore = 7,
+    Raised = 8
 }
 
 [HarmonyPatch(typeof(Terminal), nameof(Terminal.TryRunCommand))]
@@ -732,6 +741,7 @@ internal static class CreatureManagerCharacterAwakePatch
         CreatureModifierManager.RegisterCharacterRpcs(__instance);
         CreatureModifierManager.RefreshStoredReapingScale(__instance);
         CreatureManagerSpawnLifecycle.RecordAwake(__instance);
+        CreatureNecromancerSpawn.ShowRecentRaise(__instance);
         CreatureSpawnBlocker.ObserveCharacter(__instance);
     }
 }
@@ -1087,6 +1097,7 @@ internal static class CreatureManagerCharacterOnDestroyPatch
 {
     private static void Prefix(Character __instance)
     {
+        CreatureConsoleCommands.CompletePendingLoadoutSpawn(__instance, started: false);
         CreatureTargeting.ForgetCharacter(__instance);
         CreatureSpawnBlocker.ForgetCharacter(__instance);
         CreatureManagerSpawnLifecycle.ForgetCharacter(__instance);
@@ -1127,6 +1138,8 @@ internal static class CreatureManagerHumanoidStartPatch
 {
     private static void Postfix(Humanoid __instance)
     {
+        CreatureModifierManager.ValidateStartedLoadout(__instance);
+        if (!CreatureConsoleCommands.CompletePendingLoadoutSpawn(__instance, started: true)) return;
         CreatureAppearanceRuntime.Initialize(__instance);
         CreatureManagerCharacterLifecycle.ApplyLevelAndModifiers(__instance);
     }
@@ -1160,7 +1173,9 @@ internal static class CreatureManagerGrowupGrowUpdatePatch
         __state = ShouldTrackExplicitLevel(__instance);
         if (__state)
         {
-            CreatureManagerSpawnLifecycle.BeginSourceContext(CreatureSpawnSourceKind.Growup);
+            var source = CreatureNecromancerSpawn.IsRaised(__instance.m_nview.GetZDO())
+                ? CreatureSpawnSourceKind.Raised : CreatureSpawnSourceKind.Growup;
+            CreatureManagerSpawnLifecycle.BeginSourceContext(source);
             CreatureLevelManager.BeginExplicitExternalLevelContext("growup", __instance.GetComponent<Character>());
         }
     }
@@ -1592,10 +1607,13 @@ internal static class CreatureManagerCharacterRpcDamagePatch
         return CreatureModifierManager.ApplyDamageModifiers(__instance, hit);
     }
 
+    // Surround the vanilla call first so the captures also surround ADM's replacement.
+    [HarmonyBefore("sighsorry.AdditiveDamageModifier")]
     [HarmonyPriority(Priority.Last)]
     private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
     {
         List<CodeInstruction> codes = instructions.ToList();
+        AddVampiricElementCapture(codes);
         FieldInfo? damageField = AccessTools.Field(typeof(HitData), nameof(HitData.m_damage));
         FieldInfo? poisonField = AccessTools.Field(typeof(HitData.DamageTypes), nameof(HitData.DamageTypes.m_poison));
         MethodInfo? capture = AccessTools.Method(
@@ -1646,6 +1664,36 @@ internal static class CreatureManagerCharacterRpcDamagePatch
                 new CodeInstruction(OpCodes.Call, capture)
             });
         return codes;
+    }
+
+    private static void AddVampiricElementCapture(List<CodeInstruction> codes)
+    {
+        var blockable = AccessTools.DeclaredField(typeof(HitData), nameof(HitData.m_blockable));
+        var resist = AccessTools.DeclaredMethod(typeof(HitData), nameof(HitData.ApplyResistance),
+            new[] { typeof(HitData.DamageModifiers), typeof(HitData.DamageModifier).MakeByRefType() });
+        int block = codes.FindIndex(c => c.LoadsField(blockable));
+        int apply = codes.FindIndex(c => c.Calls(resist));
+        if (block < 1 || codes[block - 1].opcode != OpCodes.Ldarg_2 || apply <= block ||
+            block != codes.FindLastIndex(c => c.LoadsField(blockable)) || apply != codes.FindLastIndex(c => c.Calls(resist)))
+        {
+            CreatureManagerPlugin.Log.LogWarning("Could not locate the block and resistance stages of RPC_Damage. Vampiric will heal from direct HP loss only.");
+            return;
+        }
+
+        InsertCapture(apply + 1, nameof(CreatureModifierManager.CaptureVampiricAfterResistance), moveLabels: false);
+        InsertCapture(apply, nameof(CreatureModifierManager.CaptureVampiricBeforeResistance), moveLabels: true);
+        InsertCapture(block - 1, nameof(CreatureModifierManager.CaptureVampiricBeforeBlock), moveLabels: true);
+
+        void InsertCapture(int index, string method, bool moveLabels)
+        {
+            var loadHit = new CodeInstruction(OpCodes.Ldarg_2);
+            if (moveLabels)
+            {
+                loadHit.MoveLabelsFrom(codes[index]);
+                loadHit.MoveBlocksFrom(codes[index]);
+            }
+            codes.InsertRange(index, new[] { loadHit, CodeInstruction.Call(typeof(CreatureModifierManager), method) });
+        }
     }
 
     private static Exception? Finalizer(
@@ -1709,6 +1757,28 @@ internal static class CreatureManagerHumanoidBlockStaggerScopePatch
         __state = CreatureModifierManager.BeginBlockAttackModifierScope(attacker);
     }
 
+    // Only this vanilla branch distinguishes a perfect block from an ordinary block.
+    // Observe the original field read without changing the stack, branch, or scope restoration.
+    private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+    {
+        var code = instructions.ToList();
+        var field = AccessTools.Field(typeof(Character), nameof(Character.m_staggerWhenBlocked));
+        int read = code.FindIndex(i => i.LoadsField(field));
+        if (read > 0 && read + 1 < code.Count && code[read - 1].opcode == OpCodes.Ldarg_2 &&
+            (code[read + 1].opcode == OpCodes.Brfalse || code[read + 1].opcode == OpCodes.Brfalse_S) &&
+            code.Count(i => i.LoadsField(field)) == 1)
+        {
+            code.InsertRange(read, new[]
+            {
+                new CodeInstruction(OpCodes.Dup),
+                new CodeInstruction(OpCodes.Ldarg_0),
+                new CodeInstruction(OpCodes.Call, AccessTools.DeclaredMethod(typeof(CreatureModifierManager),
+                    nameof(CreatureModifierManager.ShowSuppressedParry)))
+            });
+        }
+        return code;
+    }
+
     private static Exception? Finalizer(Exception? __exception, CreatureModifierManager.BlockAttackModifierState __state)
     {
         CreatureModifierManager.EndBlockAttackModifierScope(__state);
@@ -1736,6 +1806,11 @@ internal static class CreatureManagerCharacterBlockStaggerDamagePatch
     {
         CreatureModifierManager.ApplyBlockStaggerBonus(ref damage);
     }
+
+    private static void Postfix(Character __instance, HitData hit, bool __result, bool __runOriginal)
+    {
+        if (__runOriginal && !__result) CreatureModifierManager.ShowSuppressedStagger(__instance, hit);
+    }
 }
 
 [HarmonyPatch(
@@ -1744,9 +1819,16 @@ internal static class CreatureManagerCharacterBlockStaggerDamagePatch
     new[] { typeof(HitData), typeof(bool), typeof(bool), typeof(HitData.DamageModifier) })]
 internal static class CreatureManagerCharacterApplyDamagePatch
 {
-    private static void Prefix(Character __instance, HitData hit, out CreatureModifierManager.ApplyDamageState __state)
+    private static bool Prefix(Character __instance, HitData hit, out CreatureModifierManager.ApplyDamageState __state)
     {
+        if (CreatureModifierManager.AbsorbSoulboundTick(__instance, hit))
+        {
+            __state = default;
+            return false;
+        }
+
         __state = CreatureModifierManager.BeginApplyDamage(__instance, hit);
+        return true;
     }
 
     [HarmonyPriority(Priority.Last)]
@@ -1902,6 +1984,29 @@ internal static class CreatureManagerCharacterHealPatch
     {
         CreatureModifierManager.ApplyPlayerHealingDebuff(__instance, ref __0);
     }
+}
+
+// Have* checks affordability without spending. Local and forwarded costs are charged once
+// at the owner's RPC handler, after the game's resource rate has been applied.
+[HarmonyPatch]
+[HarmonyPriority(Priority.Last)]
+internal static class CreatureManagerDisruptiveCostPatch
+{
+    [HarmonyPrefix, HarmonyPatch(typeof(Player), nameof(Player.HaveStamina), typeof(float))]
+    private static void CheckStamina(Player __instance, ref float __0) =>
+        CreatureModifierManager.ApplyDisruptiveCost(__instance, ref __0, eitr: false);
+
+    [HarmonyPrefix, HarmonyPatch(typeof(Player), nameof(Player.HaveEitr), typeof(float))]
+    private static void CheckEitr(Player __instance, ref float __0) =>
+        CreatureModifierManager.ApplyDisruptiveCost(__instance, ref __0, eitr: true);
+
+    [HarmonyPrefix, HarmonyPatch(typeof(Player), "RPC_UseStamina", typeof(long), typeof(float))]
+    private static void SpendStamina(Player __instance, ref float __1) =>
+        CreatureModifierManager.ApplyDisruptiveCost(__instance, ref __1, eitr: false);
+
+    [HarmonyPrefix, HarmonyPatch(typeof(Player), "RPC_UseEitr", typeof(long), typeof(float))]
+    private static void SpendEitr(Player __instance, ref float __1) =>
+        CreatureModifierManager.ApplyDisruptiveCost(__instance, ref __1, eitr: true);
 }
 
 [HarmonyPatch]
@@ -2152,10 +2257,15 @@ internal static class CreatureManagerAttackStartSpeedPatch
         }
     }
 
-    private static void Postfix(Humanoid character, ItemDrop.ItemData weapon, bool __result)
+    private static void Postfix(Attack __instance, Humanoid character, ItemDrop.ItemData weapon, bool __result, bool __runOriginal)
     {
         CreatureModifierManager.TryBlinkOnAttackStart(character, weapon, __result);
         CreatureModifierManager.ApplyAttackIntervalSpeed(character, weapon, __result);
+        if (__runOriginal && __result && character && character is not Player &&
+            __instance.m_attackType is Attack.AttackType.Horizontal or Attack.AttackType.Vertical or
+                Attack.AttackType.Area or Attack.AttackType.Projectile &&
+            weapon?.m_shared?.m_aiTargetType == ItemDrop.ItemData.AiTarget.Enemy)
+            CreatureCombatApi.NotifyCustomAttack(character);
     }
 }
 
@@ -2237,6 +2347,7 @@ internal static class CreatureManagerEnemyHudDestroyPatch
 {
     private static void Prefix()
     {
+        CreatureModifierManager.ResetHudDecorations(EnemyHud.instance);
         CreatureEpicMmoHud.Reset();
         CreaturePovHud.ClearRows();
     }

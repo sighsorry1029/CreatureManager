@@ -21,9 +21,11 @@ namespace CreatureManager;
 public class CreatureManagerPlugin : BaseUnityPlugin
 {
     internal const string ModName = "CreatureManager";
-    internal const string ModVersion = "1.3.18";
+    internal const string ModVersion = "1.4.0";
     internal const string Author = "sighsorry";
-    private const string DiagnosticsSection = "8 - Diagnostics";
+    private const string LootSection = "5 - Loot";
+    private const string AiSection = "6 - AI";
+    private const string DiagnosticsSection = "7 - Diagnostics";
     private const string DungeonDiagnosticsKey = "Dungeon Enforcer Diagnostics";
     internal const string ModGUID = $"{Author}.{ModName}";
     private static readonly string ConfigFileName = $"{ModGUID}.cfg";
@@ -60,6 +62,13 @@ public class CreatureManagerPlugin : BaseUnityPlugin
         Off = 0
     }
 
+    public enum TargetSwitchMode
+    {
+        Off = 0,
+        On = 1,
+        BossesEnforcersAndPrefabs = 2
+    }
+
     public enum LevelSystemMode
     {
         Off = 0,
@@ -78,7 +87,11 @@ public class CreatureManagerPlugin : BaseUnityPlugin
         Max2 = 2,
         Max3 = 3,
         Max4 = 4,
-        Max1 = 5
+        Max1 = 5,
+        Max5 = 6,
+        Max6 = 7,
+        Max7 = 8,
+        Max8 = 9
     }
 
     public enum LevelBiomePreset
@@ -124,7 +137,8 @@ public class CreatureManagerPlugin : BaseUnityPlugin
             _serverConfigLocked = config("1 - General", "Lock Configuration", Toggle.On, Ordered("If on, the configuration is locked and can be changed by server admins only.", 100));
             NormalCreatureNameplateRange = config("1 - General", "Normal Creature Nameplate Range", 30f, Ordered("Distance in meters for normal creature nameplates and health bars. Vanilla is 10. Boss HUD range is not changed by this option.", 90, new AcceptableValueRange<float>(10f, 50f)), synchronizedSetting: false);
             ShowSneakHoverResistances = config("1 - General", "Show Sneak Hover Resistances", Toggle.On, Ordered("If on, sneaking while hovering a non-tamed creature shows non-Normal and non-Ignore damage modifiers under its nameplate. Uses Normal Creature Nameplate Range.", 80), synchronizedSetting: false);
-            ModifierHudIconLayout = config("1 - General", "Modifier HUD Icon Layout", ModifierIconLayout.FixedCategorySlots, Ordered("FixedCategorySlots keeps the first Offense, Defense, Affliction, and Special icon in its category slot; forced same-category extras fill unused slots so none are hidden. RightPacked removes category gaps and packs every visible icon against the right edge of creature and boss HUDs. With compatible Path of Valheiman, CM instead combines both mods' icons into right-aligned rows of four, regardless of this setting or PoV Modifier display.", 70), synchronizedSetting: false);
+            ModifierHudIconLayout = config("1 - General", "Modifier HUD Icon Layout", ModifierIconLayout.FixedCategorySlots, Ordered("On regular creatures, FixedCategorySlots keeps four category slots in the first row. RightPacked closes gaps. Additional icons wrap after four. With compatible Path of Valheiman, both settings pack icons to the right with PoV modifiers first. Boss bars pack up to ten icons per row. Changes apply locally to visible HUDs.", 70), synchronizedSetting: false);
+            ShowOtherPlayerAfflictions = config("1 - General", "Show Affliction Effects on Other Players", Toggle.On, Ordered("Show active CreatureManager affliction particles on other players within 40 m. This client setting never hides your own effects or changes gameplay.", 65), synchronizedSetting: false);
             AdjustEpicMmoLevelBarPosition = config("1 - General", "Adjust EpicMMO LevelBar Position", Toggle.On, Ordered("When EpicMMOSystem is installed on a client, position its regular creature level labels at (70, -15), including recreated labels. Overrides the displayed position even if EpicMMO's server setting specifies other coordinates, without changing its config. Boss, player and mount HUDs are unchanged. Off restores the position recorded before adjustment. Applies live, independently of the level and modifier systems.", 60));
             BlockNearbySpawnsWhileBossActive = config("1 - General", "Block Nearby Spawns While Boss Is Active", Toggle.On, Ordered("Block new ordinary creatures from SpawnSystem, SpawnArea, and CreatureSpawner while a living non-Enforcer boss is in the surrounding near-loaded sectors (using the game's synchronized simulation distance). Checked around the candidate point for SpawnSystem and the spawner position for SpawnArea/CreatureSpawner. Interiors only match the same interior anchor zone. Existing creatures, raid spawns, boss prefabs, direct ability/altar summons, and Enforcer encounters are unchanged. Independent of Karma and level settings; applies on the next spawn attempt.", 50));
             BlockNearbySpawnsWhileEnforcerActive = config("1 - General", "Block Nearby Spawns While Enforcer Is Active", Toggle.On, Ordered("Block new ordinary creatures from SpawnSystem, SpawnArea, and CreatureSpawner while a living Enforcer is in the surrounding near-loaded sectors. Uses the same scope and exclusions as the Boss option. Pending Enforcer reservations do not block. Independent of Karma and level settings; applies on the next spawn attempt.", 49));
@@ -146,22 +160,25 @@ public class CreatureManagerPlugin : BaseUnityPlugin
             MultiplayerHealthIncreasePerPlayer = config("4 - Multiplayer Difficulty", "HP Increase Per Player In Multiplayer (%)", 30f, Ordered("Extra creature effective health per nearby player after the first. Vanilla is 30%. This does not increase max health directly; vanilla applies it by reducing damage taken, while floating damage text generally shows the pre-scaling damage.", 100, new AcceptableValueRange<float>(0f, 200f)));
             MultiplayerDamageIncreasePerPlayer = config("4 - Multiplayer Difficulty", "DMG Increase Per Player In Multiplayer (%)", 4f, Ordered("Extra creature damage per nearby player after the first. Vanilla is 4%.", 90, new AcceptableValueRange<float>(0f, 200f)));
             MultiplayerMaximumPlayerCount = config("4 - Multiplayer Difficulty", "Maximum Player Count For Multiplayer Scaling", 5, Ordered("Maximum nearby player count used by vanilla multiplayer difficulty scaling. Vanilla is 5.", 80, new AcceptableValueRange<int>(1, 25)));
-            BlinkAlertGracePeriod = config("5 - Modifiers", "Blink Alert Grace Period (s)", 3f, Ordered("Seconds after a creature becomes alerted during which Blink and its extended attack range are disabled. The timer expires even when no attack can start. Set to 0 for immediate Blink behavior.", 100, new AcceptableValueRange<float>(0f, 10f)));
-            ReflectionDamageCap = config("5 - Modifiers", "Reflection Damage Cap", 25, Ordered("Maximum health lost by the attacker per successful Reflection activation from one creature. Applies to normal creatures, bosses, and Enforcers, including existing creatures. 0 means unlimited. Multiple reflecting creatures have separate caps. Changes apply when the server authorizes the reflection; the YAML reflection ratio and proc chance are unchanged.", 90, new AcceptableIntegerRangeWithoutSlider(0, int.MaxValue)));
-            LootSystem = config("6 - Loot", "Character Loot System", CharacterLootSystem.CalculateChance, Ordered("CalculateChance keeps the base drop chance and scales successful amounts linearly by stars for non-trophy items with levelMultiplier enabled. Chance-only levelMultiplierNotAmount drops retain the game's chance scaling and unscaled amount. Vanilla preserves existing scaling. One-per-player rewards and explicit Enforcer bonus loot are unchanged. Independent of Enable Level System. Automatically inactive while DropNSpawn is loaded. Can work with Drop That; entries with ScaleByLevel=false are excluded.", 100));
-            AdditionalLootChancePerStarCreature = config("6 - Loot", "Chance For Additional Loot Per Star For Creatures", 50, Ordered("Additional amount percentage per star in CalculateChance mode for non-boss creatures. Expected amount = base amount * (1 + stars * percent / 100); the fractional remainder is rounded up with that probability. Zero removes star scaling for eligible drops. Inactive while DropNSpawn is loaded.", 90, new AcceptableValueRange<int>(0, 100)));
-            AdditionalLootChancePerStarBoss = config("6 - Loot", "Chance For Additional Loot Per Star For Bosses", 50, Ordered("Additional amount percentage per star in CalculateChance mode for characters identified as bosses by the game. Uses the same fractional rounding as creatures. Does not scale one-per-player rewards, trophies, or explicit Enforcer bonus loot. Inactive while DropNSpawn is loaded.", 80, new AcceptableValueRange<int>(0, 100)));
-            PlayerTargetSwitching = config("7 - AI", "Player Target Switching", Toggle.Off, Ordered("Occasionally switch an alerted, untamed MonsterAI creature (including bosses and Enforcers) to another sensed, hostile player. One player is sufficient when the current target is an animal. Uses existing target-search ticks, never interrupts an attack, and retains valid selections according to Player Target Hold Duration (s). Normal pursuit abandonment still applies. Does not identify ranged attackers or change abilities that select their own targets. FrozenKing phase 2 is excluded. Independent of level and modifier settings; runs on the creature's network owner. Changes reset pending attempts; Off returns to normal selection on the next search.", 100));
-            PlayerTargetSwitchInterval = config("7 - AI", "Player Target Switch Interval (s)", 10f, Ordered("Minimum time between extra player-target attempts during combat. The first attempt waits this long; attempts run on the next normal target-search tick. Failed rolls, missing candidates and unreachable selections also consume the interval. Changing this value resets pending attempts.", 90, new AcceptableValueRange<float>(1f, 120f)));
-            PlayerTargetSwitchChance = config("7 - AI", "Player Target Switch Chance (%)", 25, Ordered("Chance per extra target-selection attempt. A successful roll chooses randomly among other living, hostile players the creature can sense, then checks a path to that selection. 0 disables extra selection. Changing this value resets pending attempts.", 80, new AcceptableValueRange<int>(0, 100)));
-            PlayerTargetHoldDuration = config("7 - AI", "Player Target Hold Duration (s)", 5f, Ordered("Seconds to retain a valid player chosen by Player Target Switching. Expiry is processed on the next normal target-search tick; ongoing attacks are not interrupted. 0 disables holding; switching attempts still follow the configured interval. Death, lost sensing, a blocked path or normal pursuit abandonment can end a hold early. No new switching attempt occurs during an active hold, even if the switch interval has elapsed. Changing this value clears active holds and restarts the attempt interval.", 70, new AcceptableValueRange<float>(0f, 30f)));
-            MoveDungeonDiagnosticsSetting(Config);
+            MigrateConfigSections(Config);
+            LootSystem = config(LootSection, "Character Loot System", CharacterLootSystem.CalculateChance, Ordered("CalculateChance keeps the base drop chance and scales successful amounts linearly by stars for non-trophy items with levelMultiplier enabled. Chance-only levelMultiplierNotAmount drops retain the game's chance scaling and unscaled amount. Vanilla preserves existing scaling. One-per-player rewards and explicit Enforcer bonus loot are unchanged. Independent of Enable Level System. Automatically inactive while DropNSpawn is loaded. Can work with Drop That; entries with ScaleByLevel=false are excluded.", 100));
+            AdditionalLootChancePerStarCreature = config(LootSection, "Chance For Additional Loot Per Star For Creatures", 50, Ordered("Additional amount percentage per star in CalculateChance mode for non-boss creatures. Expected amount = base amount * (1 + stars * percent / 100); the fractional remainder is rounded up with that probability. Zero removes star scaling for eligible drops. Inactive while DropNSpawn is loaded.", 90, new AcceptableValueRange<int>(0, 100)));
+            AdditionalLootChancePerStarBoss = config(LootSection, "Chance For Additional Loot Per Star For Bosses", 50, Ordered("Additional amount percentage per star in CalculateChance mode for characters identified as bosses by the game. Uses the same fractional rounding as creatures. Does not scale one-per-player rewards, trophies, or explicit Enforcer bonus loot. Inactive while DropNSpawn is loaded.", 80, new AcceptableValueRange<int>(0, 100)));
+            PlayerTargetSwitching = config(AiSection, "Player Target Switching", TargetSwitchMode.Off, Ordered("On allows all eligible creatures to switch targets. BossesEnforcersAndPrefabs limits switching to bosses, CM Enforcers and the prefabs in Additional Target Switching Prefabs. An alerted, untamed MonsterAI may switch to another sensed, hostile player on a normal target-search tick. One player is sufficient when an animal is the current target. Ongoing attacks, normal pursuit abandonment and ability-specific targeting are preserved. FrozenKing phase 2 is excluded in all modes. Runs on the creature's network owner independently of levels and modifiers. Mode changes clear pending attempts and holds.", 100));
+            AdditionalTargetSwitchingPrefabs = config(AiSection, "Additional Target Switching Prefabs", "", Ordered("Additional creatures eligible in BossesEnforcersAndPrefabs mode. Enter exact, case-sensitive prefab names separated by commas, e.g. Troll, Gjall. Leave empty for bosses and CM Enforcers only. Enforcer minions qualify separately by boss status or listed prefab.", 95));
+            PlayerTargetSwitchInterval = config(AiSection, "Player Target Switch Interval (s)", 10f, Ordered("Minimum time between extra player-target attempts during combat. The first attempt waits this long; attempts run on the next normal target-search tick. Failed rolls, missing candidates and unreachable selections also consume the interval. Changing this value resets pending attempts.", 90, new AcceptableValueRange<float>(1f, 120f)));
+            PlayerTargetSwitchChance = config(AiSection, "Player Target Switch Chance (%)", 25, Ordered("Chance per extra target-selection attempt. A successful roll chooses randomly among other living, hostile players the creature can sense, then checks a path to that selection. 0 disables extra selection. Changing this value resets pending attempts.", 80, new AcceptableValueRange<int>(0, 100)));
+            DistantTargetSwitchChanceMultiplier = config(AiSection, "Distant Target Switch Chance Multiplier", 1f, Ordered("Multiplies Player Target Switch Chance up to 100%. The extra chance selects only players more than 8 m from the creature and farther away than its current target. At 25% and 2x, 25% selects from all eligible players and another 25% selects only from the farther players. Set to 1 for the base chance only.", 75, new AcceptableValueRange<float>(1f, 4f)));
+            PlayerTargetHoldDuration = config(AiSection, "Player Target Hold Duration (s)", 5f, Ordered("Seconds to retain a valid player chosen by Player Target Switching. Expiry is processed on the next normal target-search tick; ongoing attacks are not interrupted. 0 disables holding; switching attempts still follow the configured interval. Death, lost sensing, a blocked path or normal pursuit abandonment can end a hold early. No new switching attempt occurs during an active hold, even if the switch interval has elapsed. Changing this value clears active holds and restarts the attempt interval.", 70, new AcceptableValueRange<float>(0f, 30f)));
             DungeonEnforcerDiagnostics = config(DiagnosticsSection, DungeonDiagnosticsKey, Toggle.Off, Ordered("Local diagnostic logging for dungeon Enforcer placement. Enable on the server/host to report location, geometry/anchor fallback, placement and reservation outcomes every 30 seconds. Counts are grouped by reason with at most three bounded samples each. Does not change spawn rules or send diagnostics over the network.", 100, categoryOrder: -1), synchronizedSetting: false);
             _configHandlersSubscribed = true;
             PlayerTargetSwitching.SettingChanged += ResetTargetingConfiguration;
+            AdditionalTargetSwitchingPrefabs.SettingChanged += ReloadTargetSwitchingPrefabs;
+            CreatureTargeting.SetAdditionalPrefabs(AdditionalTargetSwitchingPrefabs.Value);
             DungeonEnforcerDiagnostics.SettingChanged += ResetDungeonDiagnostics;
             PlayerTargetSwitchInterval.SettingChanged += ResetTargetingConfiguration;
             PlayerTargetSwitchChance.SettingChanged += ResetTargetingConfiguration;
+            DistantTargetSwitchChanceMultiplier.SettingChanged += ResetTargetingConfiguration;
             PlayerTargetHoldDuration.SettingChanged += ResetTargetingConfiguration;
             KarmaMode.SettingChanged += CreatureKarmaManager.OnKarmaModeChanged;
             EnableLevelSystem.SettingChanged += ReloadLevelConfiguration;
@@ -185,6 +202,7 @@ public class CreatureManagerPlugin : BaseUnityPlugin
             Config.Save();
             CreatureLevelManager.RegisterRpcs();
             CreatureModifierManager.RegisterRpcs();
+            CreatureCombatApi.Start();
             _awakeCompleted = true;
         }
         catch
@@ -208,21 +226,37 @@ public class CreatureManagerPlugin : BaseUnityPlugin
         CreatureTargeting.ResetRuntimeState();
     }
 
+    private static void ReloadTargetSwitchingPrefabs(object sender, EventArgs args) =>
+        CreatureTargeting.SetAdditionalPrefabs(AdditionalTargetSwitchingPrefabs.Value);
+
     private static void ResetDungeonDiagnostics(object sender, EventArgs args)
         => CreatureKarmaManager.DungeonDiagnostics.Reset();
 
-    private static void MoveDungeonDiagnosticsSetting(ConfigFile file)
+    private static void MigrateConfigSections(ConfigFile file)
     {
         // BepInEx holds values from disk here until Bind consumes them.
-        var oldKey = new ConfigDefinition("3 - Karma", DungeonDiagnosticsKey);
-        var newKey = new ConfigDefinition(DiagnosticsSection, DungeonDiagnosticsKey);
         if (AccessTools.Property(typeof(ConfigFile), "OrphanedEntries")?.GetValue(file)
-                is Dictionary<ConfigDefinition, string> pending && pending.TryGetValue(oldKey, out var value))
+                is not Dictionary<ConfigDefinition, string> pending || pending.Count == 0) return;
+
+        pending.Remove(new ConfigDefinition("5 - Modifiers", "Blink Alert Grace Period (s)"));
+        pending.Remove(new ConfigDefinition("5 - Modifiers", "Reflection Damage Cap"));
+
+        void Move(ConfigDefinition oldKey, string section)
         {
-            if (!pending.ContainsKey(newKey))
-                pending.Add(newKey, value);
+            if (!pending.TryGetValue(oldKey, out string value)) return;
+            var newKey = new ConfigDefinition(section, oldKey.Key);
+            if (!pending.ContainsKey(newKey)) pending.Add(newKey, value);
             pending.Remove(oldKey);
         }
+
+        foreach (ConfigDefinition key in new List<ConfigDefinition>(pending.Keys))
+        {
+            if (key.Section == "6 - Loot") Move(key, LootSection);
+            else if (key.Section == "7 - AI") Move(key, AiSection);
+        }
+        // Prefer the current diagnostics setting, then the most recent former section.
+        Move(new ConfigDefinition("8 - Diagnostics", DungeonDiagnosticsKey), DiagnosticsSection);
+        Move(new ConfigDefinition("3 - Karma", DungeonDiagnosticsKey), DiagnosticsSection);
     }
 
     private static void ReloadLevelConfiguration(object sender, EventArgs args)
@@ -235,12 +269,19 @@ public class CreatureManagerPlugin : BaseUnityPlugin
         CreatureServerLocalization.Update();
         CreatureDomainManager.Update();
         TryRecoverConfigWatcher();
+        CreatureVoidcaller.Update();
+        CreatureAfflictionVisual.UpdateRemoteOrbits();
         if (Time.time < _nextRuntimeMaintenanceTime)
         {
             return;
         }
 
         _nextRuntimeMaintenanceTime = Time.time + RuntimeMaintenanceInterval;
+        CreatureAfflictionVisual.RefreshPlayers();
+        CreaturePassiveVisual.Refresh();
+        CreatureNecromancerDeaths.RegisterRpcs();
+        CreatureNecromancerDeaths.Tick();
+        CreatureNecromancer.UpdatePresentation();
         CreatureManagerFeedLikeGrandmaPokeballReleasePatch.ApplyIfAvailable(_harmony, lateAttempt: true);
         CreatureLevelManager.RegisterRpcs();
         CreatureKarmaManager.RegisterRpcs();
@@ -258,6 +299,7 @@ public class CreatureManagerPlugin : BaseUnityPlugin
 
     private void CleanupRuntime(bool saveConfig)
     {
+        CreatureCombatApi.Stop();
         if (_configHandlersSubscribed)
         {
             _configHandlersSubscribed = false;
@@ -321,9 +363,11 @@ public class CreatureManagerPlugin : BaseUnityPlugin
     private static void UnsubscribeConfigHandlers()
     {
         if (PlayerTargetSwitching != null) PlayerTargetSwitching.SettingChanged -= ResetTargetingConfiguration;
+        if (AdditionalTargetSwitchingPrefabs != null) AdditionalTargetSwitchingPrefabs.SettingChanged -= ReloadTargetSwitchingPrefabs;
         if (DungeonEnforcerDiagnostics != null) DungeonEnforcerDiagnostics.SettingChanged -= ResetDungeonDiagnostics;
         if (PlayerTargetSwitchInterval != null) PlayerTargetSwitchInterval.SettingChanged -= ResetTargetingConfiguration;
         if (PlayerTargetSwitchChance != null) PlayerTargetSwitchChance.SettingChanged -= ResetTargetingConfiguration;
+        if (DistantTargetSwitchChanceMultiplier != null) DistantTargetSwitchChanceMultiplier.SettingChanged -= ResetTargetingConfiguration;
         if (PlayerTargetHoldDuration != null) PlayerTargetHoldDuration.SettingChanged -= ResetTargetingConfiguration;
         if (KarmaMode != null) KarmaMode.SettingChanged -= CreatureKarmaManager.OnKarmaModeChanged;
         if (EnableLevelSystem != null) EnableLevelSystem.SettingChanged -= ReloadLevelConfiguration;
@@ -485,6 +529,7 @@ public class CreatureManagerPlugin : BaseUnityPlugin
     internal static ConfigEntry<float> NormalCreatureNameplateRange = null!;
     internal static ConfigEntry<Toggle> ShowSneakHoverResistances = null!;
     internal static ConfigEntry<ModifierIconLayout> ModifierHudIconLayout = null!;
+    internal static ConfigEntry<Toggle> ShowOtherPlayerAfflictions = null!;
     internal static ConfigEntry<Toggle> AdjustEpicMmoLevelBarPosition = null!;
     internal static ConfigEntry<LevelSystemMode> EnableLevelSystem = null!;
     internal static ConfigEntry<Toggle> ApplyLevelScaleToSaddleableCreatures = null!;
@@ -507,14 +552,14 @@ public class CreatureManagerPlugin : BaseUnityPlugin
     internal static ConfigEntry<float> MultiplayerHealthIncreasePerPlayer = null!;
     internal static ConfigEntry<float> MultiplayerDamageIncreasePerPlayer = null!;
     internal static ConfigEntry<int> MultiplayerMaximumPlayerCount = null!;
-    internal static ConfigEntry<float> BlinkAlertGracePeriod = null!;
-    internal static ConfigEntry<int> ReflectionDamageCap = null!;
     internal static ConfigEntry<CharacterLootSystem> LootSystem = null!;
     internal static ConfigEntry<int> AdditionalLootChancePerStarCreature = null!;
     internal static ConfigEntry<int> AdditionalLootChancePerStarBoss = null!;
-    internal static ConfigEntry<Toggle> PlayerTargetSwitching = null!;
+    internal static ConfigEntry<TargetSwitchMode> PlayerTargetSwitching = null!;
+    internal static ConfigEntry<string> AdditionalTargetSwitchingPrefabs = null!;
     internal static ConfigEntry<float> PlayerTargetSwitchInterval = null!;
     internal static ConfigEntry<int> PlayerTargetSwitchChance = null!;
+    internal static ConfigEntry<float> DistantTargetSwitchChanceMultiplier = null!;
     internal static ConfigEntry<float> PlayerTargetHoldDuration = null!;
 
     private sealed class AcceptableLevelSystemModes : AcceptableValueBase
@@ -544,7 +589,7 @@ public class CreatureManagerPlugin : BaseUnityPlugin
 
     private static ConfigDescription ModifierLimitDescription(string description, int order)
     {
-        return Ordered(description + " Max4/Max3/Max2/Max1 limit new automatic rolls to at most that many modifiers; none is also possible. Successful group rolls above the cap are reduced randomly. Existing, inherited, restored, and explicitly forced modifiers are not trimmed or rerolled. Off disables rolls, effects, and modifier HUD icons without deleting stored modifiers. Legacy On means Max4.",
+        return Ordered(description + " Max1 to Max8 limit new automatic rolls. Each group can roll one effect. At Max5 and above, successful groups can roll a second, distinct effect using the remaining weights. First rolls take priority and ties above the cap are reduced randomly. Existing, inherited, restored, and explicitly forced modifiers are not trimmed or rerolled. Off disables rolls, effects, and modifier HUD icons without deleting stored modifiers. Legacy On means Max4.",
             order, new AcceptableModifierLimits());
     }
 
@@ -552,7 +597,7 @@ public class CreatureManagerPlugin : BaseUnityPlugin
     {
         // ConfigurationManager reads this property before falling back to Enum.GetValues.
         [UsedImplicitly] public ModifierLimit[] AcceptableValues { get; } = new[]
-            { ModifierLimit.Max4, ModifierLimit.Max3, ModifierLimit.Max2, ModifierLimit.Max1, ModifierLimit.Off };
+            { ModifierLimit.Max8, ModifierLimit.Max7, ModifierLimit.Max6, ModifierLimit.Max5, ModifierLimit.Max4, ModifierLimit.Max3, ModifierLimit.Max2, ModifierLimit.Max1, ModifierLimit.Off };
 
         internal AcceptableModifierLimits() : base(typeof(ModifierLimit)) { }
 
@@ -563,14 +608,12 @@ public class CreatureManagerPlugin : BaseUnityPlugin
 
         public override bool IsValid(object value)
         {
-            return value is ModifierLimit limit &&
-                   (limit == ModifierLimit.Off || limit == ModifierLimit.Max1 || limit == ModifierLimit.Max2 ||
-                    limit == ModifierLimit.Max3 || limit == ModifierLimit.Max4);
+            return value is ModifierLimit limit && Array.IndexOf(AcceptableValues, limit) >= 0;
         }
 
         public override string ToDescriptionString()
         {
-            return "# Acceptable values: Max4, Max3, Max2, Max1, Off\n# Legacy On is read as Max4";
+            return "# Acceptable values: Max8, Max7, Max6, Max5, Max4, Max3, Max2, Max1, Off\n# Legacy On is read as Max4";
         }
     }
 

@@ -7,165 +7,328 @@ using Mono.Cecil;
 using MonoMod.Utils;
 using UnityEngine;
 
-// Execute the compiled spawn body and original game lifecycle guards, substituting native
-// Unity boundaries only. This is not a particle/audio, scene-unload or multiplayer test.
+// Use the compiled validation paths and the original ZPackage/ZDO types. Substitute
+// peer delivery and native Unity rendering only at the edge of each test.
 internal static class ModifierEffectContracts
 {
     private const BindingFlags All = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
-    private static readonly GameObject Prefab = New<GameObject>(), Spawned = New<GameObject>();
     private static readonly Vector3 Position = new(1f, 2f, 3f);
-    private static readonly Quaternion Rotation = new(0f, 1f, 0f, 0f);
     private static readonly Dictionary<MethodInfo, MethodInfo> Copies = new();
-    private static TimedDestruction? Timer;
-    private static bool ThrowOnSpawn, ThrowOnTimer, ExpectedPrior, SpawnFlag;
-    private static int Spawns, Triggers, DisabledViews, DestroyedEffects, Checks;
+    private static int Checks, Bursts;
     private static bool Server;
-    private static int Broadcasts;
-    private static readonly List<bool> LocalRoutes = new();
     private static readonly ZNet Net = New<ZNet>();
-    private static readonly ZRoutedRpc Router = New<ZRoutedRpc>();
-    private static readonly Transform Transform = New<Transform>();
-    private static readonly ZNetScene Scene = New<ZNetScene>();
-    private static string? RequestedPrefab, PlayedPrefab;
-    private static bool PlayedNetworked;
+    private static readonly ZDOMan World = New<ZDOMan>();
+    private static readonly ZDO Source = New<ZDO>();
+    private static readonly ZDO Defender = New<ZDO>();
+    private static readonly ZNetPeer BlockingPeer = New<ZNetPeer>();
+    private static ZPackage? Relayed;
+    private static int Pairs;
+    private static bool Eligible;
 
     internal static void Run(Assembly plugin)
     {
         Type modifiers = plugin.GetType("CreatureManager.CreatureModifierManager", true)!;
-        MethodInfo spawn = Copy(modifiers.GetMethod("InstantiateModifierEffect", All)!);
-        bool saved = ZNetView.m_forceDisableInit;
-        try
-        {
-            Require(typeof(ZNetView).GetField("m_forceDisableInit")?.IsPublic == true &&
-                    typeof(TimedDestruction).GetMethod("Trigger", Type.EmptyTypes)?.IsPublic == true,
-                "new runtime accesses are public on the original game DLL");
-            foreach (string name in new[] { "fx_StaffShield_Hit", "fx_StaffShield_Break", "fx_ShieldCharge_5",
-                         "sfx_metal_shield_blocked_overlay", "fx_tentaroot_death", "fx_Adrenaline1" })
-            foreach (bool prior in new[] { false, true })
-            foreach (bool networked in new[] { false, true })
-            {
-                Reset(prior);
-                Timer = New<TimedDestruction>();
-                Timer.m_timeout = 3f;
-                Timer.m_triggerOnAwake = name != "fx_StaffShield_Hit" && name != "fx_StaffShield_Break";
-                Require(ReferenceEquals(Invoke(spawn, name, networked), Spawned), "returns the spawned effect for parenting");
-                bool suppressed = prior || !networked;
-                Require(Spawns == 1 && SpawnFlag == suppressed && DisabledViews == (suppressed ? 1 : 0),
-                    "RPC copies stay local; direct owner effects retain network initialization: " + name);
-                Require(ZNetView.m_forceDisableInit == prior, "restores previous scope: " + name);
-                Require(Triggers == (Timer.m_triggerOnAwake ? 0 : 1) && Timer.m_timeout == 3f,
-                    "starts only the unarmed timer and preserves its timeout: " + name);
-            }
-
-            foreach (bool prior in new[] { false, true })
-            foreach (bool timerFailure in new[] { false, true })
-            {
-                Reset(prior);
-                Timer = New<TimedDestruction>();
-                ThrowOnSpawn = !timerFailure;
-                ThrowOnTimer = timerFailure;
-                bool failed = false;
-                try { Invoke(spawn, "fx_StaffShield_Hit"); }
-                catch (TargetInvocationException e) when (e.InnerException is InvalidOperationException exception && exception.Message == "fixture failure")
-                { failed = true; }
-                Require(failed && ZNetView.m_forceDisableInit == prior, "exception cannot leak the global suppression flag");
-            }
-
-            Reset(false);
-            Invoke(spawn, "fx_StaffShield_Hit");
-            Require(Spawns == 1 && Triggers == 0 && !ZNetView.m_forceDisableInit, "missing timer does not leak the scope");
-
-            foreach (string name in new[] { "blob_aoe", "fx_custom_gameplay", "custom_projectile" })
-            foreach (bool prior in new[] { false, true })
-            {
-                Reset(prior);
-                Timer = New<TimedDestruction>();
-                Invoke(spawn, name);
-                Require(Spawns == 1 && SpawnFlag == prior && ZNetView.m_forceDisableInit == prior && Triggers == 0,
-                    "unknown/AoE prefab retains its initialization and timer policy: " + name);
-            }
-
-            Reset(false);
-            Timer = New<TimedDestruction>(); // suppressed view has been removed by Unity before timeout
-            Copy(typeof(TimedDestruction).GetMethod("DestroyNow", All)!).Invoke(null, new object[] { Timer });
-            Require(DestroyedEffects == 1, "original timer cleans up locally without a ZNetView");
-            CheckDeliveryRoutes(modifiers);
-            CheckFixedBlinkEffect(modifiers);
-
-            using var module = ModuleDefinition.ReadModule(plugin.Location);
-            var type = module.GetType(modifiers.FullName);
-            foreach (string caller in new[] { "PlayVortexHitEffectsLocal", "PlayReflectionEffectsLocal",
-                         "PlayBlinkStartEffectLocal", "PlayFixedTriggerEffectLocal" })
-            {
-                var calls = type.Methods.Single(m => m.Name == caller).Body.Instructions
-                    .Select(i => i.Operand).OfType<MethodReference>().ToArray();
-                Require(calls.Any(m => m.Name == "InstantiateModifierEffect") &&
-                        !calls.Any(m => m.DeclaringType.FullName == "UnityEngine.Object" && m.Name == "Instantiate"),
-                    "local playback cannot bypass effect classification: " + caller);
-            }
-        }
-        finally { ZNetView.m_forceDisableInit = saved; }
-        System.Console.WriteLine($"Modifier FX lifecycle: {Checks} checks passed. Cosmetic network-init suppression, original Awake guard, success/exception scope restoration, manual/automatic timers and AoE/custom preservation. Native Unity boundaries substituted; no scene or multiplayer session.");
+        CheckVoidcallerCooldown(plugin);
+        CheckFixedBlinkEffect(modifiers);
+        CheckBursts(plugin);
+        CheckDeliveryRoutes(modifiers);
+        CheckHealReceipts(plugin);
+        System.Console.WriteLine($"Modifier FX: {Checks} checks passed for Blink, Voidcaller, combat relay, cooldowns and healing receipts.");
     }
 
-    private static object Invoke(MethodInfo method, string name, bool networked = false) =>
-        method.Invoke(null, new object[] { Prefab, name, Position, Rotation, networked })!;
+    private static void CheckBursts(Assembly plugin)
+    {
+        Type fx = plugin.GetType("CreatureManager.CreatureCombatEffects", true)!;
+        MethodInfo accept = fx.GetMethod("Accept", All)!;
+        Type stage = accept.GetParameters()[1].ParameterType;
+        void Reset() => fx.GetMethod("Reset", All)!.Invoke(null, null);
+        foreach (var (name, gap) in new[] { ("Vortex", .15), ("Reflection", .15), ("Vampiric", .30), ("Reaping", .25), ("Deathward", 0d) })
+        {
+            object kind = Enum.Parse(stage, name);
+            bool Accept(double t) => (bool)accept.Invoke(null, new[] { Source.m_uid, kind, t, 100d, false })!;
+            Require(Accept(100) && !Accept(100) && !Accept(99), name + " rejects duplicate and out-of-order events");
+            if (gap > 0) Require(!Accept(100 + gap - .01), name + " suppresses repeated effects");
+            Require(Accept(100 + gap + .01), name + " resumes independently");
+        }
+        Reset();
+        MethodInfo receive = Copy(fx.GetMethod("Receive", All)!);
+        void Send(string name, long sender = 821, ushort revision = 7, double time = 100, float x = 0)
+        {
+            var p = new ZPackage();
+            p.Write(Convert.ToByte(Enum.Parse(stage, name)));
+            p.Write(Source.m_uid);
+            p.Write(revision);
+            p.Write(time);
+            p.Write(new Vector3(x, 0, 0));
+            p.SetPos(0);
+            receive.Invoke(null, new object[] { Net, sender, p });
+        }
+        Server = true;
+        Relayed = null;
+        BlockingPeer.m_characterID = ZDOID.None;
+        Send("Reaping");
+        const long original = (1L << 22) | (1L << 5) | (1L << 2);
+        int maskKey = "CreatureManager_ModifierMask64".GetStableHashCode();
+        ZDOExtraData.Set(Source.m_uid, maskKey, original);
+        Send("Juggernaut");
+        Send("Omen");
+        Send("Chameleon");
+        Send("Blamer");
+        Send("Undodgeable");
+        Send("Vortex");
+        Send("Reflection");
+        Send("Reaping", 822);
+        Send("Reaping", revision: 9);
+        Send("Reaping", time: 96);
+        Send("Reaping", x: float.NaN);
+        Send("Reaping", x: 21);
+        Require(Bursts == 0 && Relayed == null, "only recent nearby events from an eligible owner can relay");
+        foreach (string name in new[] { "Reaping", "Vampiric", "Deathward" })
+        {
+            int count = Bursts;
+            Send(name);
+            Send(name);
+            Send(name, time: 100.4); // Changing the sender clock cannot bypass the server interval.
+            Require(Bursts == count + 1 && Relayed != null, name + " relayed exactly once");
+            Relayed = null;
+        }
+        ZDOExtraData.Set(Source.m_uid, maskKey, original | (1L << 4) | (1L << 26) | (1L << 29) | (1L << 32));
+        int beforeRetired = Bursts;
+        Send("14");
+        Require(Bursts == beforeRetired && Relayed == null && Convert.ToByte(Enum.Parse(stage, "Juggernaut")) == 15,
+            "Retired Homing packets must not play or become another effect");
+        foreach (string name in new[] { "Undodgeable", "Unflinching", "Regenerating" })
+        {
+            int count = Bursts;
+            Send(name, 822);
+            Send(name, revision: 6);
+            if (name == "Undodgeable") Send(name, time: 99.5);
+            Require(Bursts == count && Relayed == null, name + " rejects stale or unauthorized signals");
+            Send(name);
+            Send(name, time: 100.02);
+            Require(Bursts == count + 1 && Relayed != null, name + " accepted once per burst");
+            Relayed = null;
+        }
+        int prior = Bursts;
+        Defender.m_uid = new ZDOID(87412, 672u);
+        BlockingPeer.m_characterID = Defender.m_uid;
+        ZDOExtraData.SetOwner(Defender.m_uid, ZDOID.AddUser(822));
+        typeof(ZDO).GetProperty("Owned", All)!.SetValue(Defender, true);
+        var position = typeof(ZDO).GetField("m_position", All)!;
+        Send("Parry", 821); // Owning the attacking creature does not authorize a player's block.
+        position.SetValue(Defender, Vector3.right * 101f);
+        Send("Parry", 822);
+        Require(Bursts == prior && Relayed == null, "parry requires the nearby defender's owner");
+        position.SetValue(Defender, Vector3.right * 26f);
+        Send("Parry", 822);
+        Send("Parry", 822);
+        Require(Bursts == prior + 1 && Relayed != null, "ranged parry can be confirmed by a different peer exactly once");
+        Relayed = null;
+        ZDOExtraData.Set(Source.m_uid, maskKey, original);
+        Reset();
+        Server = false;
+        int before = Bursts;
+        foreach (string name in new[] { "Omen", "Juggernaut", "Vampiric" })
+        {
+            Send(name, 42);
+            Send(name, 42);
+        }
+        Require(Bursts == before + 3 && Relayed == null, "server confirmations render once without echo");
+        Reset();
+    }
+
+    private static readonly ZRoutedRpc Router = New<ZRoutedRpc>();
+    private static readonly Transform Body = New<Transform>();
+    private static int Announcements, Displays;
+    private static ZPackage? BroadcastPacket;
 
     private static void CheckDeliveryRoutes(Type modifiers)
     {
-        foreach (bool server in new[] { false, true })
-        foreach (string name in new[] { "PlayDeathwardTriggerEffects", "PlayBlinkStartEffect", "BroadcastReapingFeedback" })
+        foreach (bool deathward in new[] { true, false })
         {
-            Server = server;
-            Broadcasts = 0;
-            LocalRoutes.Clear();
-            object[] args = name == "PlayDeathwardTriggerEffects" || name == "PlayBlinkStartEffect" ? new object[] { Position }
-                : new object[] { New<Character>(), false };
-            Copy(modifiers.GetMethod(name, All)!).Invoke(null, args);
-            Require(server ? Broadcasts == 1 && LocalRoutes.Count == 0
-                    : Broadcasts == 0 && LocalRoutes.Count == 1 && LocalRoutes[0],
-                "server broadcasts / direct client owner retains network effect: " + name);
+            string play = deathward ? "PlayDeathwardTriggerEffects" : "BroadcastReapingFeedback";
+            string receive = deathward ? "RPC_DeathwardEffect" : "RPC_ReapingFeedback";
+            object[] args = deathward ? new object[] { Source, Position } : new object[] { New<Character>(), false };
+            var send = Copy(modifiers.GetMethod(play, All)!);
+            var handler = Copy(modifiers.GetMethod(receive, All)!);
+            Announcements = Displays = 0;
+            BroadcastPacket = null;
+            Server = false;
+            send.Invoke(null, args);
+            Require(Announcements == 1 && Displays == 0 && BroadcastPacket == null, play + " client uses owner path once");
+            Server = true;
+            send.Invoke(null, args);
+            Require(Announcements == 1 && Displays == 0 && BroadcastPacket != null, play + " server uses only the routed event");
+            Server = false;
+            ZPackage packet = new(BroadcastPacket!.GetArray());
+            handler.Invoke(null, new object[] { 17L, packet });
+            Require(packet.GetPos() == 0 && Displays == 0, receive + " rejects a non-server sender");
+            handler.Invoke(null, new object[] { 42L, packet });
+            Require(Displays == 1 && Announcements == 1 && packet.GetPos() == packet.Size(), receive + " consumes once without re-broadcast");
         }
+    }
 
-        foreach (string name in new[] { "RPC_DeathwardEffect", "RPC_BlinkEffect", "RPC_ReapingFeedback" })
+    private static ZRoutedRpc GetRouter() => Router;
+    private static Transform TransformOf(Component _) => Body;
+    private static Vector3 Scale(Transform _) => Vector3.one;
+    private static Vector3 Center(Character _) => Position;
+    private static ZDOID Id(Character _) => Source.m_uid;
+    private static bool Trusted(long sender) => sender == 42L;
+    private static void Broadcast(ZRoutedRpc _, long receiver, string name, object[] args)
+    {
+        Require(BroadcastPacket == null && receiver == ZRoutedRpc.Everybody, "one broadcast for an accepted event");
+        BroadcastPacket = (ZPackage)args[0];
+    }
+    private static void Announce(int kind, ZDO source, Vector3 position)
+    {
+        Require(source == Source && position == Position, "retain the source on owner relays");
+        Announcements++;
+    }
+    private static void Display(int kind, ZDOID id, Vector3 position, Vector3 direction)
+    {
+        Require(id == Source.m_uid && position == Position, "retain the source on server events");
+        Displays++;
+    }
+
+    private static readonly ZNetView View = New<ZNetView>();
+    private static bool LocalOwner;
+    private static float Health;
+    private static int HealCalls, Played;
+    private static object[]? Confirmation;
+
+    private static void CheckHealReceipts(Assembly plugin)
+    {
+        Type fx = plugin.GetType("CreatureManager.CreatureVampiricFeedback", true)!;
+        MethodInfo Method(string name) => Copy(fx.GetMethod(name, All)!);
+        Character mob = New<Character>();
+        void Heal() => Method("Heal").Invoke(null, new object[] { mob, 16f });
+        LocalOwner = true;
+        Health = 97f;
+        Heal();
+        Heal();
+        Require(Health == 100f && HealCalls == 2 && Played == 1 && Confirmation == null,
+            "one original heal per hit, a partial gain plays and full health stays silent");
+        LocalOwner = false;
+        Health = 80f;
+        Heal();
+        Require(Health == 80f && HealCalls == 3 && Played == 1 && Confirmation != null,
+            "a non-owner sends a marker and cannot play a speculative heal");
+        Require(Confirmation!.Length == 3 && (float)Confirmation[0] == 16f && (int)Confirmation[1] == 7 &&
+                (double)Confirmation[2] == 100d, "marker matches amount, owner revision and clock");
+        LocalOwner = true;
+        void ReceiveHeal(float gain, bool ranOriginal = true)
         {
-            LocalRoutes.Clear();
-            ZPackage package = new();
-            package.Write(Position);
-            if (name == "RPC_BlinkEffect") package.Write("blob_aoe");
-            if (name == "RPC_ReapingFeedback")
-            {
-                package.Write(ZDOID.None);
-                package.Write(false);
-                package.Write(Vector3.one);
-            }
-            package.SetPos(0);
-            Copy(modifiers.GetMethod(name, All)!).Invoke(null, new object[] { 42L, package });
-            Require(LocalRoutes.Count == 1 && !LocalRoutes[0], "RPC recipient does not re-network its effect: " + name);
-            Require(package.GetPos() == package.Size(), "RPC consumes the unchanged payload layout: " + name);
+            object[] args = { mob, 231L, true, 0f };
+            Method("Prefix").Invoke(null, args);
+            Health += gain;
+            Method("Postfix").Invoke(null, new object[] { mob, 231L, 16f, args[3], ranOriginal });
         }
+        void Confirm(long sender = 231, int rev = 7, float amount = 16, double sent = 100) =>
+            Method("Confirm").Invoke(null, new object[] { mob, sender, amount, rev, sent });
+        Confirm();
+        ReceiveHeal(0);
+        Confirm();
+        ReceiveHeal(1, false);
+        Confirm();
+        Require(Played == 1, "missing, rejected or skipped heals produce no burst");
+        ReceiveHeal(16);
+        Confirm(999);
+        Confirm(rev: 8);
+        Confirm(amount: 8);
+        Confirm(sent: 90);
+        Require(Played == 1, "sender, ownership, amount and time checks");
+        Confirm();
+        Confirm();
+        Require(Played == 2 && HealCalls == 3 && Health == 97f, "only one cosmetic confirmation, no extra heal");
+    }
+
+    private static ZNetView GetView(Character _) => View;
+    private static bool Valid(ZNetView _) => true;
+    private static ZDO GetSource(ZNetView _) => Source;
+    private static bool IsOwner(ZDO _) => LocalOwner;
+    private static bool IsPlayer(Character _) => false;
+    private static float GetHealth(Character _) => Health;
+    private static void VanillaHeal(Character _, float amount, bool text)
+    {
+        HealCalls++;
+        if (LocalOwner) Health = Math.Min(100f, Health + amount);
+    }
+    private static void PlayHeal(Character _, ZDO source) => Played++;
+    private static void Marker(ZNetView _, long target, string rpc, object[] args)
+    {
+        Require(target == Source.GetOwner() && rpc == "CreatureManager_VampiricFeedback", "only the current owner receives the marker");
+        Confirmation = args;
+    }
+
+    private static void CheckVoidcallerCooldown(Assembly plugin)
+    {
+        Type ability = plugin.GetType("CreatureManager.CreatureVoidcaller", true)!;
+        var blocked = (Dictionary<ZDOID, float>)ability.GetField("BlockedUntil", All)!.GetValue(null)!;
+        ZDOID caster = new(87412, 673u);
+        MethodInfo check = ability.GetMethod("Blocked", All)!;
+        bool Blocked(float now) => (bool)check.Invoke(null, new object[] { caster, now })!;
+        Require(!Blocked(100f), "a new caster has no reservation");
+        blocked.Add(caster, 130f);
+        try
+        {
+            Require(Blocked(129f) && !Blocked(130f), "Voidcaller cooldown still expires at the exact deadline");
+        }
+        finally { blocked.Remove(caster); }
     }
 
     private static void CheckFixedBlinkEffect(Type modifiers)
     {
-        foreach (bool networked in new[] { false, true })
+        Type blink = modifiers.Assembly.GetType("CreatureManager.CreatureBlinkEffects", true)!;
+        Require(modifiers.Assembly.GetManifestResourceNames().Contains("CreatureManager.cm_modifier_fx"),
+            "the final assembly includes the shared local FX bundle");
+        Source.m_uid = new ZDOID(87412, 671u);
+        const long owner = 821L;
+        ZDOExtraData.SetOwner(Source.m_uid, ZDOID.AddUser(owner));
+        typeof(ZDO).GetProperty("Owned", All)!.SetValue(Source, true);
+        Source.OwnerRevision = 7;
+        MethodInfo receive = Copy(blink.GetMethod("Receive", All)!);
+        MethodInfo emit = Copy(blink.GetMethod("OnTeleported", All)!);
+        Server = true;
+        Relayed = null;
+        Pairs = 0;
+        emit.Invoke(null, new object[] { Source, Position, Position + Vector3.right });
+        Require(Relayed != null && Pairs == 1, "host plays once and delivers one pair");
+        byte[] bytes = Relayed!.GetArray();
+        void Send(long sender, byte[]? data = null) =>
+            receive.Invoke(null, new object[] { Net, sender, new ZPackage(data ?? bytes) });
+        Relayed = null;
+        Pairs = 0;
+        Eligible = true;
+        Send(owner + 1);
+        Source.OwnerRevision++;
+        Send(owner);
+        Source.OwnerRevision--;
+        Send(owner, bytes.Take(bytes.Length - 1).ToArray());
+        Send(owner, bytes.Concat(new byte[] { 0 }).ToArray());
+        foreach (double timestamp in new[] { 87d, 108d, double.NaN })
         {
-            RequestedPrefab = PlayedPrefab = null;
-            Copy(modifiers.GetMethod("PlayBlinkStartEffectLocal", All)!).Invoke(null, new object[] { Position, networked });
-            Require(RequestedPrefab == "fx_Adrenaline1" && PlayedPrefab == "fx_Adrenaline1" && PlayedNetworked == networked,
-                "Blink always looks up and plays the fixed effect while retaining its delivery mode");
+            var stale = new ZPackage(bytes.ToArray());
+            stale.SetPos(14);
+            stale.Write(timestamp);
+            Send(owner, stale.GetArray());
         }
-        foreach (string oldEffect in new[] { "blob_aoe", "custom_projectile", "none", "" })
-        {
-            var package = new ZPackage();
-            package.Write(Position);
-            package.Write(oldEffect);
-            package.SetPos(0);
-            LocalRoutes.Clear();
-            Copy(modifiers.GetMethod("RPC_BlinkEffect", All)!).Invoke(null, new object[] { 42L, package });
-            Require(LocalRoutes.Count == 1 && !LocalRoutes[0] && package.GetPos() == package.Size(),
-                "old RPC effect name cannot select or suppress Blink playback: " + oldEffect);
-        }
+        Eligible = false;
+        Send(owner);
+        Require(Relayed == null && Pairs == 0, "ignore wrong peer, owner revision, size, time or missing modifier");
+        Eligible = true;
+        Send(owner);
+        Send(owner);
+        Require(Relayed != null && Pairs == 1, "one accepted report despite repeated delivery");
+        blink.GetMethod("Reset", All)!.Invoke(null, null);
+        Server = false;
+        Eligible = false;
+        Pairs = 0;
+        Relayed = null;
+        Send(42L);
+        Send(42L);
+        Require(Relayed == null && Pairs == 1, "observer can play once with no local creature and cannot re-broadcast");
+        blink.GetMethod("Reset", All)!.Invoke(null, null);
+
         // A saved v2 snapshot must still load even when it contains the now-inert key.
         var snapshot = new ZPackage();
         snapshot.Write(2);
@@ -195,14 +358,6 @@ internal static class ModifierEffectContracts
         Checks++;
         if (!value) throw new InvalidOperationException("Modifier FX: " + message);
     }
-    private static void Reset(bool prior)
-    {
-        ExpectedPrior = prior;
-        ZNetView.m_forceDisableInit = prior;
-        Timer = null;
-        ThrowOnSpawn = ThrowOnTimer = SpawnFlag = false;
-        Spawns = Triggers = DisabledViews = DestroyedEffects = 0;
-    }
     private static MethodInfo Copy(MethodInfo source)
     {
         if (Copies.TryGetValue(source, out MethodInfo found)) return found;
@@ -212,35 +367,47 @@ internal static class ModifierEffectContracts
         foreach (var instruction in copy.Definition.Body.Instructions)
         {
             if (instruction.Operand is not MethodReference method) continue;
+            if (method.DeclaringType.Name == "CreatureModifierManager" && method.Name == "ApplyReapingFeedbackLocal")
+            {
+                instruction.Operand = copy.Module.ImportReference(Copy((MethodInfo)method.ResolveReflection()));
+                continue;
+            }
             string? boundary = method.DeclaringType.FullName switch
             {
                 "UnityEngine.Object" => method.Name switch
                 {
-                    "Instantiate" => nameof(Instantiate), "op_Inequality" => nameof(Different),
-                    "op_Equality" => nameof(Equal), "op_Implicit" => nameof(Alive), "Destroy" => nameof(Destroy), _ => null
+                    "op_Inequality" => nameof(Different), "op_Equality" => nameof(Equal), "op_Implicit" => nameof(Alive), _ => null
                 },
-                "UnityEngine.GameObject" when method.Name == "GetComponent" => nameof(GetTimer),
-                "UnityEngine.Component" when method.Name == "get_gameObject" => nameof(GameObjectOf),
-                "UnityEngine.Component" when method.Name == "get_transform" => nameof(TransformOf),
-                "UnityEngine.Transform" when method.Name == "get_localScale" => nameof(Scale),
+                "CreatureManager.CreatureLevelManager" when method.Name == "GetValidView" => nameof(GetView),
+                "CreatureManager.CreatureVampiricFeedback" when method.Name == "Play" => nameof(PlayHeal),
+                "ZNetView" when method.Name == "IsValid" => nameof(Valid),
+                "ZNetView" when method.Name == "GetZDO" => nameof(GetSource),
+                "ZNetView" when method.Name == "InvokeRPC" => nameof(Marker),
+                "ZDO" when method.Name == "IsOwner" => nameof(IsOwner),
+                "Character" when method.Name == "IsPlayer" => nameof(IsPlayer),
+                "Character" when method.Name == "GetHealth" => nameof(GetHealth),
+                "Character" when method.Name == "Heal" => nameof(VanillaHeal),
                 "Character" when method.Name == "GetCenterPoint" => nameof(Center),
                 "Character" when method.Name == "GetZDOID" => nameof(Id),
-                "ZNet" when method.Name == "get_instance" => nameof(GetNet),
-                "ZNet" when method.Name == "IsServer" => nameof(IsServer),
+                "UnityEngine.Component" when method.Name == "get_transform" => nameof(TransformOf),
+                "UnityEngine.Transform" when method.Name == "get_localScale" => nameof(Scale),
                 "ZRoutedRpc" when method.Name == "get_instance" => nameof(GetRouter),
                 "ZRoutedRpc" when method.Name == "InvokeRoutedRPC" => nameof(Broadcast),
-                "ZNetScene" when method.Name == "get_instance" => nameof(GetScene),
-                "ZNetScene" when method.Name == "GetPrefab" => nameof(GetPrefab),
-                "CreatureManager.CreatureModifierManager" => method.Name switch
-                {
-                    "IsTrustedServerRpc" => nameof(Trusted),
-                    "PlayDeathwardTriggerEffectsLocal" => nameof(DeathwardLocal),
-                    "PlayBlinkStartEffectLocal" => nameof(BlinkLocal),
-                    "IsEffectWithinPlaybackRange" => nameof(InRange),
-                    "InstantiateModifierEffect" => nameof(BlinkSpawn),
-                    "ApplyReapingFeedbackLocal" => nameof(ReapingLocal), _ => null
-                },
-                "TimedDestruction" when method.Name == "Trigger" => nameof(Trigger),
+                "CreatureManager.CreatureModifierManager" when method.Name == "IsTrustedServerRpc" => nameof(Trusted),
+                "CreatureManager.CreatureCombatEffects" when method.Name == "EmitOwned" => nameof(Announce),
+                "CreatureManager.CreatureCombatEffects" when method.Name == "Show" => nameof(Display),
+                "ZNet" when method.Name == "get_instance" => nameof(GetNet),
+                "ZNet" when method.Name == "IsServer" => nameof(IsServer),
+                "ZNet" when method.Name == "GetTimeSeconds" => nameof(Now),
+                "ZNet" when method.Name == "GetPeer" => nameof(Peer),
+                "UnityEngine.Time" when method.Name == "get_time" => nameof(LocalTime),
+                "ZDOMan" when method.Name == "get_instance" => nameof(GetWorld),
+                "ZDOMan" when method.Name == "GetZDO" => nameof(FindSource),
+                "CreatureManager.CreatureBlinkEffects" when method.Name == "Play" => nameof(ShowPair),
+                "CreatureManager.CreatureBlinkEffects" when method.Name == "Relay" => nameof(RelayPair),
+                "CreatureManager.CreatureModifierManager" when method.Name == "CanRelayBlink" => nameof(CanRelay),
+                "CreatureManager.CreatureCombatEffects" when method.Name == "Render" => nameof(Render),
+                "CreatureManager.CreatureCombatEffects" when method.Name == "Relay" => nameof(Relay),
                 _ => null
             };
             if (boundary == null) continue;
@@ -249,64 +416,34 @@ internal static class ModifierEffectContracts
         }
         return Copies[source] = DMDGenerator<DMDCecilGenerator>.Generate(copy);
     }
-    private static GameObject Instantiate(GameObject prefab, Vector3 position, Quaternion rotation)
-    {
-        Spawns++;
-        SpawnFlag = ZNetView.m_forceDisableInit;
-        Require(ReferenceEquals(prefab, Prefab) && position == Position && rotation == Rotation, "preserves prefab/position/rotation");
-        if (ThrowOnSpawn) throw new InvalidOperationException("fixture failure");
-        if (SpawnFlag)
-        {
-            ZNetView view = New<ZNetView>();
-            // The original Awake must return before native component access or ZDO registration.
-            Copy(typeof(ZNetView).GetMethod("Awake", All)!).Invoke(null, new object[] { view });
-            Require(view.GetZDO() == null, "suppressed original Awake creates no ZDO");
-        }
-        return Spawned;
-    }
-    private static TimedDestruction? GetTimer(GameObject _) => Timer;
     private static bool Different(UnityEngine.Object a, UnityEngine.Object b) => !ReferenceEquals(a, b);
     private static bool Equal(UnityEngine.Object a, UnityEngine.Object b) => ReferenceEquals(a, b);
     private static bool Alive(UnityEngine.Object value) => !ReferenceEquals(value, null);
-    private static GameObject GameObjectOf(Component _) => Spawned;
-    private static Transform TransformOf(Component _) => Transform;
-    private static Vector3 Scale(Transform _) => Vector3.one;
-    private static Vector3 Center(Character _) => Position;
-    private static ZDOID Id(Character _) => ZDOID.None;
     private static ZNet GetNet() => Net;
     private static bool IsServer(ZNet _) => Server;
-    private static ZRoutedRpc GetRouter() => Router;
-    private static void Broadcast(ZRoutedRpc _, long receiver, string name, params object[] args)
+    private static double Now(ZNet _) => 100d;
+    private static float LocalTime() => 100f;
+    private static ZDOMan GetWorld() => World;
+    private static ZNetPeer Peer(ZNet _, long id) => BlockingPeer;
+    private static ZDO? FindSource(ZDOMan _, ZDOID id) =>
+        id == Source.m_uid ? Source : id == Defender.m_uid && id != ZDOID.None ? Defender : null;
+    private static bool CanRelay(ZDO _, Vector3 origin, Vector3 destination) => Eligible;
+    private static void ShowPair(ZDOID id, Vector3 origin, Vector3 destination)
     {
-        Broadcasts++;
-        if (name != "CreatureManager_BlinkEffect") return;
-        var package = new ZPackage(((ZPackage)args[0]).GetArray());
-        Require(package.ReadVector3() == Position && package.ReadString() == "fx_Adrenaline1" && package.GetPos() == package.Size(),
-            "server sends the fixed Blink effect in the existing RPC format");
+        Require(id == Source.m_uid, "Blink body lookup uses the existing source ID");
+        Require(origin == Position && destination == Position + Vector3.right, "Blink endpoint order");
+        Pairs++;
     }
-    private static bool Trusted(long _) => true;
-    private static void DeathwardLocal(Vector3 _, bool networked) => LocalRoutes.Add(networked);
-    private static void BlinkLocal(Vector3 _, bool networked) => LocalRoutes.Add(networked);
-    private static ZNetScene GetScene() => Scene;
-    private static GameObject GetPrefab(ZNetScene _, string name) { RequestedPrefab = name; return Prefab; }
-    private static bool InRange(Vector3 _) => true;
-    private static GameObject BlinkSpawn(GameObject _, string name, Vector3 position, Quaternion rotation, bool networked)
+    private static void RelayPair(ZNet _, long owner, ZPackage packet, Vector3 origin, Vector3 destination)
     {
-        PlayedPrefab = name;
-        PlayedNetworked = networked;
-        return Spawned;
+        Require(Relayed == null, "no duplicate relay");
+        Relayed = packet;
     }
-    private static void ReapingLocal(Vector3 _, ZDOID id, bool changed, Vector3 scale, bool networked) => LocalRoutes.Add(networked);
-    private static void Trigger(TimedDestruction timer)
+    private static void Render(int kind, ZDOID id, Vector3 position, Vector3 direction) => Bursts++;
+    private static void Relay(ZNet net, long owner, ZPackage packet, Vector3 position)
     {
-        Require(ReferenceEquals(timer, Timer) && ZNetView.m_forceDisableInit == ExpectedPrior, "timer starts outside suppression scope");
-        Triggers++;
-        if (ThrowOnTimer) throw new InvalidOperationException("fixture failure");
-    }
-    private static void Destroy(UnityEngine.Object value)
-    {
-        if (value is ZNetView) DisabledViews++;
-        else if (ReferenceEquals(value, Spawned)) DestroyedEffects++;
-        else throw new InvalidOperationException("Unexpected lifecycle destruction");
+        Require(owner == (BlockingPeer.m_characterID == ZDOID.None ? 821 : 822) && Relayed == null,
+            "exclude original sender and avoid duplicate delivery");
+        Relayed = packet;
     }
 }

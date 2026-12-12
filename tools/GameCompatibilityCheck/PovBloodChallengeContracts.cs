@@ -13,6 +13,7 @@ internal static partial class PovCompatibilityContracts
     // policy inputs (selected weights, Karma result and synchronized settings) are fixtures.
     private static bool BloodFixtureActive, BloodHasRule = true, BloodKarmaReady = true, BloodRejectReplayOwner;
     private static int BloodBaseLevel = 1, BloodKarmaBonus, BloodDraws, BloodEnsures, BloodLevelWrites;
+    private static Action? NestedBloodGrant;
     private static long BloodUid = 900;
 
     private static MethodInfo? BloodBoundary(MethodInfo method)
@@ -66,6 +67,9 @@ internal static partial class PovCompatibilityContracts
     {
         Require(Owner, "blood grant is authoritative");
         BossGrants++; BossGrantCount = count;
+        Action? nested = NestedBloodGrant;
+        NestedBloodGrant = null;
+        nested?.Invoke();
         SetInt(Data, "pt.crmod", 1);
         if (ThrowBossFill) throw new InvalidOperationException("blood fixture failure after writing modifiers");
     }
@@ -75,7 +79,10 @@ internal static partial class PovCompatibilityContracts
         BloodFixtureActive = true;
         Copies.Clear();
         var native = new Harmony("CM.tests.PoV.bloodNativeBoundaries");
-        MethodInfo give = bossType.GetMethod("Give", All)!;
+        MethodInfo giveEntry = AccessTools.DeclaredMethod(bossType, "Give", new[] { typeof(Character), typeof(int) });
+        MethodInfo? explicitCap = AccessTools.DeclaredMethod(bossType, "Give", new[] { typeof(Character), typeof(int), typeof(int) });
+        MethodInfo give = explicitCap ?? giveEntry;
+        MethodInfo paid = explicitCap == null ? giveEntry : Bridge.GetMethod("GivePaidRunes", All)!;
         Type phaseType = pov.GetType("PassiveTree.BossPhases", true)!;
         MethodInfo phase = phaseType.GetMethod("Give", All)!;
         MethodInfo apply = null!;
@@ -104,17 +111,17 @@ internal static partial class PovCompatibilityContracts
 
             Require(Bridge.GetField("_bloodHarmony", All)!.GetValue(null) != null, "blood bridge installed by normal optional startup");
             var original = PatchProcessor.GetOriginalInstructions(give);
-            Bridge.GetMethod("ValidateBloodGive", All)!.Invoke(null, new object[] { original });
+            Bridge.GetMethod("ValidateBloodGive", All)!.Invoke(null, new object[] { original, explicitCap != null });
             var changed = PatchProcessor.GetOriginalInstructions(give);
             int levelCall = changed.FindIndex(code => code.operand is MethodInfo method && method.DeclaringType == typeof(Character) && method.Name == "SetLevel");
             changed[levelCall - 1].opcode = OpCodes.Sub;
-            Rejected("ValidateBloodGive", changed);
+            Rejected("ValidateBloodGive", changed, explicitCap != null);
             changed = PatchProcessor.GetOriginalInstructions(give);
             changed.First(code => Equals(code.operand, "pt.boss.stars")).operand = "different.stars";
-            Rejected("ValidateBloodGive", changed);
+            Rejected("ValidateBloodGive", changed, explicitCap != null);
             changed = PatchProcessor.GetOriginalInstructions(give);
             changed.First(code => code.opcode == OpCodes.Mul).opcode = OpCodes.Add;
-            Rejected("ValidateBloodGive", changed);
+            Rejected("ValidateBloodGive", changed, explicitCap != null);
             changed = PatchProcessor.GetOriginalInstructions(phase);
             changed.RemoveAll(code => code.operand is MethodInfo method && method.DeclaringType == typeof(Character) && method.Name == "SetLevel");
             Rejected("ValidateBloodPhase", changed);
@@ -123,18 +130,18 @@ internal static partial class PovCompatibilityContracts
                 changed = PatchProcessor.GetOriginalInstructions(give);
                 int rolled = changed.FindIndex(code => Equals(code.operand, "pt.boss.rolled"));
                 changed[rolled + 5].opcode = OpCodes.Blt_S;
-                Rejected("ValidateBloodGive", changed);
+                Rejected("ValidateBloodGive", changed, explicitCap != null);
                 changed = PatchProcessor.GetOriginalInstructions(give);
                 changed[rolled + 6].opcode = OpCodes.Nop;
-                Rejected("ValidateBloodGive", changed);
+                Rejected("ValidateBloodGive", changed, explicitCap != null);
                 changed = PatchProcessor.GetOriginalInstructions(give);
                 changed.First(code => code.opcode == OpCodes.Starg || code.opcode == OpCodes.Starg_S).operand = 0;
-                Rejected("ValidateBloodGive", changed);
+                Rejected("ValidateBloodGive", changed, explicitCap != null);
             }
 
             apply = Copy(Levels.GetMethod("TryApplyLevel", All)!);
             void Tick() => apply.Invoke(null, new object[] { Actor });
-            void Give(int amount) => give.Invoke(null, new object[] { Actor, amount });
+            void Give(int amount) => paid.Invoke(null, new object[] { Actor, amount });
             void Reset(int chosenLevel = 1, int modifiersPerStar = 1)
             {
                 Data = New<ZDO>(); Data.m_uid = new ZDOID(780, (uint)++BloodUid);
@@ -154,6 +161,35 @@ internal static partial class PovCompatibilityContracts
                 ((System.Collections.IDictionary)Levels.GetField("PendingLevelCharacters", All)!.GetValue(null)!).Clear();
             }
 
+            if (explicitCap != null)
+            {
+                Reset(4); explicitCap.Invoke(null, new object[] { Actor, 8, 1 });
+                Require(Data.GetInt(state) == 0 && CurrentLevel == 2 && BossGrantCount == 1, "content-specific cap remains native in Full");
+                Reset(4); giveEntry.Invoke(null, new object[] { Actor, 8 });
+                Require(Data.GetInt(state) == 0 && CurrentLevel == 3, "ordinary map grants use PoV's cap without creating a rune receipt");
+                var methods = ((IEnumerable<MethodInfo>)Bridge.GetField("BloodContractMethods", All)!.GetValue(null)!)
+                    .Where(m => m.Name == "Postfix" || m.Name == "Offer" || m.Name == "SpawnMother").ToArray();
+                Require(methods.Length == 3 && methods.All(m => Harmony.GetPatchInfo(m).Transpilers.Any(p => p.PatchMethod.Name == "PaidGrantTranspiler")),
+                    "all three paid summon calls are connected");
+                foreach (var caller in methods)
+                {
+                    var active = PatchProcessor.GetCurrentInstructions(caller);
+                    Require(active.Count(code => code.Calls(paid)) == 1 && active.All(code => !code.Calls(giveEntry)),
+                        "only the confirmed rune grant is redirected in " + caller.Name);
+                    var edited = PatchProcessor.GetOriginalInstructions(caller);
+                    int target = edited.FindIndex(code => code.Calls(giveEntry));
+                    edited[target - 1] = new CodeInstruction(OpCodes.Ldc_I4_1);
+                    Rejected("FindPaidGrant", edited, caller);
+                }
+                Reset(4); Give(2); explicitCap.Invoke(null, new object[] { Actor, 8, 1 });
+                Require(Data.GetInt(state) == 1 && Data.GetInt(runes) == 2 && CurrentLevel == 2,
+                    "a pending paid receipt does not capture or amplify an independent content grant");
+                Reset(4); Give(2);
+                NestedBloodGrant = () => explicitCap.Invoke(null, new object[] { Actor, 5, 0 });
+                Tick();
+                Require(Data.GetInt(state) == 3 && CurrentLevel == 6 && BossGrants == 1 && BloodLevelWrites == 1,
+                    "same-character nested content grant obeys its own zero cap during a paid rune replay");
+            }
             Reset(4); Give(2);
             Require(Data.GetInt(state) == 1 && Data.GetInt(runes) == 2 && CurrentLevel == 1 && BossGrants == 0,
                 "runes queue without provisional stars, health, modifiers or CM roll");
@@ -304,7 +340,7 @@ internal static partial class PovCompatibilityContracts
         finally
         {
             capField?.SetValue(null, savedCap);
-            BloodFixtureActive = false; Copies.Clear(); native.UnpatchSelf();
+            BloodFixtureActive = false; NestedBloodGrant = null; Copies.Clear(); native.UnpatchSelf();
             Owner = ConfigReady = Boss = WasKilled = RarityWorking = true;
             FrozenPhase = LeftAlone = PreserveRolls = ThrowBossFill = BloodRejectReplayOwner = false;
             levelMode.SetSerializedValue("Full"); BossMods.Value = 1;

@@ -153,16 +153,18 @@ internal static partial class PovCompatibilityContracts
     {
         var cache = (IDictionary)hud.GetField("OwnedIcons", All)!.GetValue(null)!;
         if (cache.Count == 0) return; // Legacy atlas-only contract.
-        Require(cache.Count == 46 && IconTextures == 46 && IconSprites == 46 && IconDecodes == 46,
-            "46 PoV PNGs loaded once across seven displays, HUD recreation and row cleanup");
-        source.SetValue(null, (Func<Character, long>)(_ => (1L << 32) | (1L << 51)));
+        int allocated = cache.Count;
+        Require(allocated > 6 && IconTextures == allocated && IconSprites == allocated && IconDecodes == allocated,
+            "chosen PNGs load once across all displays and row recreation");
+        HudMask = (1L << 32) | (1L << 51);
+        source.SetValue(null, (Func<Character, long>)(_ => HudMask));
         HudTime += 1;
         object result = read.Invoke(null, new object[] { Actor, newHud() })!;
-        Require(((IList)rowType.GetField("Sprites", All)!.GetValue(result)!).Count == 2 && IconTextures == 46,
+        Require(((IList)rowType.GetField("Sprites", All)!.GetValue(result)!).Count == 2 && IconTextures == allocated,
             "upper-bit Volley and Glutton icons survive without truncation or extra decoding");
         MethodInfo release = hud.GetMethod("ReleaseOwnedIcons", All)!;
         release.Invoke(null, null); release.Invoke(null, null);
-        Require(cache.Count == 0 && ReleasedIcons.Count == 92, "remove releases only the 46 owned texture/sprite pairs and is idempotent");
+        Require(cache.Count == 0 && ReleasedIcons.Count == allocated * 2, "remove releases only all owned texture/sprite pairs and is idempotent");
         hud.GetField("_iconAssembly", All)!.SetValue(null, SavedIconAssembly);
         hud.GetField("_loadImage", All)!.SetValue(null, (Func<Texture2D, byte[], bool, bool>)DecodeIcon);
         MethodInfo load = hud.GetMethod("EmbeddedIcon", All)!;

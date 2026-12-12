@@ -244,7 +244,7 @@ internal static class CreatureKarmaManager
         SpawnFailed
     }
 
-    private static bool IsKarmaSystemEnabled()
+    internal static bool IsKarmaSystemEnabled()
     {
         return GetKarmaSystemMode() != CreatureManagerPlugin.KarmaSystemMode.Off;
     }
@@ -448,11 +448,11 @@ BlackForest:
   enforcers:                             # Outdoor candidates.
     - summon: [Greydwarf_Elite, Greydwarf:2, Greydwarf_Shaman] # [enforcerPrefab, minionPrefab[:count], ...]
       settings: [40, 30, 1]             # [requiredKarma, consumeKarma, levelBonus]; omit to inherit Enforcer.settings.
-      weight: 1                          # Relative selection weight; default 1.
+      weight: 2                          # Relative selection weight; default 1.
       loot: [TrophyGreydwarfBrute:1, Amber:3] # Guaranteed extras as itemPrefab:amount; normal drops remain.
     - summon: [Bjorn]
       settings: [50, 40, 1]
-      weight: 3
+      weight: 1
       loot: [TrophyBjorn:1, Amber:3]
   dungeonEnforcers:                      # Matching location > unrestricted dungeon > outdoor fallback.
     - summon: [Skeleton_Poison, Skeleton:2]
@@ -522,7 +522,7 @@ DeepNorth:
       location: TheHole01
       settings: [40, 30, 2]
       loot: [TrophyMole:1, SilverNecklace:2]
-    - summon: [JotunWarrior, BlobMork]
+    - summon: [JotunWitch, JotunWarriorDualWield, JotunWarrior]
       location: MorkBorg
       settings: [40, 30, 2]
       loot: [TrophyJotunWarrior:1, SilverNecklace:2]
@@ -602,7 +602,7 @@ DeepNorth:
         };
     }
 
-    private static long GetContributionSession(ZNet net) =>
+    internal static long GetContributionSession(ZNet net) =>
         net.IsServer() ? ZNet.GetUID() : net.GetServerPeer()?.m_uid ?? 0L;
 
     internal static void OnKarmaModeChanged(object sender, EventArgs args)
@@ -622,26 +622,7 @@ DeepNorth:
         if (credit.AllyTime <= disabledAt) credit.AllyTime = 0;
     }
 
-    internal static void RecordContribution(Character victim, HitData hit)
-    {
-        if (!IsKarmaSystemEnabled() || hit.m_attacker == ZDOID.None || victim.IsPlayer() || victim.IsTamed() ||
-            victim.m_nview == null || !victim.m_nview.IsValid() || !victim.m_nview.IsOwner() || ZNet.instance == null)
-            return;
-
-        Character source = hit.GetAttacker();
-        if (source == null || source == victim)
-            return;
-        bool player = source.IsPlayer();
-        if (!player && !source.IsTamed() && source.GetFaction() != Character.Faction.PlayerSpawned)
-            return;
-
-        long session = GetContributionSession(ZNet.instance);
-        long now = ZNet.instance.GetTime().Ticks;
-        if (session != 0 && now > 0)
-            WriteContribution(victim.m_nview.GetZDO(), session, now, hit.m_attacker, player);
-    }
-
-    private static void WriteContribution(ZDO zdo, long session, long now, ZDOID source, bool player)
+    internal static void WriteContribution(ZDO zdo, long session, long now, ZDOID source, bool player)
     {
         int timeKey = player ? PlayerHitTime : AllyHitTime;
         KeyValuePair<int, int> sourceKey = player ? PlayerHitSource : AllyHitSource;
@@ -763,7 +744,7 @@ DeepNorth:
         }
 
         ZDO zdo = nview.GetZDO();
-        if (zdo == null || zdo.GetBool(CountedDeathKey, false))
+        if (zdo == null || CreatureNecromancerSpawn.IsRaised(zdo) || zdo.GetBool(CountedDeathKey, false))
         {
             return;
         }
@@ -1008,7 +989,7 @@ DeepNorth:
         out CreatureDeathContext context)
     {
         context = null!;
-        if (deadZdo == null || !IsFinite(reportedPosition) ||
+        if (deadZdo == null || CreatureNecromancerSpawn.IsRaised(deadZdo) || !IsFinite(reportedPosition) ||
             deadZdo.GetBool(ZDOVars.s_tamed, deadCharacter != null && deadCharacter.IsTamed()) ||
             ZNetScene.instance == null)
             return false;
@@ -1107,6 +1088,8 @@ DeepNorth:
                 context.DeadId,
                 context.OmenDeathPosition,
                 out EnforcerSummonFailure failure);
+            if (accepted)
+                CreatureCombatEffects.EmitServer(CreatureModifierFx.Stage.Omen, context.DeadId, context.OmenDeathPosition);
             string failureSuffix = accepted ? "" : $" reason={failure}";
             CreatureManagerPlugin.Log.LogInfo(
                 $"Karma Omen triggered by {context.Prefab}: recent player contribution " +
@@ -2665,6 +2648,9 @@ DeepNorth:
         return nview.GetZDO()?.GetBool(EnforcerKey, false) == true;
     }
 
+    internal static bool IsEnforcerOrSummoned(ZDO zdo) =>
+        zdo.GetBool(EnforcerKey, false) || zdo.GetBool(EnforcerSummonedKey, false);
+
     internal static bool IsKarmaSummonedCreature(Character character)
     {
         if (character == null)
@@ -2672,7 +2658,8 @@ DeepNorth:
             return false;
         }
 
-        return (TryGetZdo(character, out ZDO zdo) && zdo.GetBool(EnforcerSummonedKey, false)) ||
+        return (TryGetZdo(character, out ZDO zdo) && (zdo.GetBool(EnforcerSummonedKey, false) ||
+            CreatureNecromancerSpawn.IsRaised(zdo))) ||
                IsRuntimeSummonedCreature(character);
     }
 
@@ -2708,7 +2695,7 @@ DeepNorth:
                !zdo.GetBool(EnforcerIsBossKey, character.m_boss);
     }
 
-    private static bool IsRuntimeSummonedCreature(Character character)
+    internal static bool IsRuntimeSummonedCreature(Character character)
     {
         if (character == null || !RuntimeSummonedCreatureIds.Contains(character.GetInstanceID()))
         {

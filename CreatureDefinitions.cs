@@ -201,10 +201,10 @@ internal static class CreatureModifierCatalog
 {
     internal static readonly IReadOnlyList<string> Keys = Array.AsReadOnly(new[]
     {
-        "enraged", "fire", "frost", "lightning", "spirit", "armorPiercing", "staggering", "undodgeable",
-        "armored", "deathward", "regenerating", "reflection", "vortex", "adaptive", "unflinching", "chameleon",
-        "exposed", "weakened", "withered", "crippling", "disruptive", "adrenalineDrain", "corrosive", "toxicAura",
-        "swift", "attackSpeed", "vampiric", "reaping", "blink", "omen", "juggernaut", "blamer"
+        "enraged", "overwhelming", "fire", "frost", "lightning", "spirit", "armorPiercing", "staggering", "undodgeable", "attackSpeed",
+        "armored", "defiant", "deathward", "regenerating", "reflection", "vortex", "adaptive", "unflinching", "chameleon", "soulbound",
+        "exposed", "weakened", "withered", "crippling", "disruptive", "adrenalineDrain", "corrosive", "disorienting", "blinding", "toxicAura",
+        "swift", "homing", "vampiric", "reaping", "blink", "omen", "juggernaut", "voidcaller", "necromancer", "blamer"
     });
 
     private static readonly HashSet<string> KeySet = new(Keys, StringComparer.OrdinalIgnoreCase);
@@ -265,6 +265,9 @@ internal sealed class LevelDefinition
 
 internal sealed class ModifierDefinition
 {
+    internal static bool ValidVoidcallerCastSeconds(float seconds) => seconds is >= 0.5f and <= 30f;
+    internal static bool ValidVoidcallerRadius(float radius) => radius is >= 1f and <= 8f;
+
     public float? Chance { get; set; }
     public float? Power { get; set; }
     public float? Cooldown { get; set; }
@@ -279,6 +282,7 @@ internal sealed class ModifierDefinition
     public float? MaxKarmaGain { get; set; }
     public float? FleeHealthRatio { get; set; }
     public float? RegeneratingHealthPerSecondCap { get; set; }
+    public int? ReflectionDamageCap { get; set; }
     public int? ReapingHealMaxActivations { get; set; }
     public float? ReapingMaxHealthPerKill { get; set; }
     public float? ReapingMaxHealthCap { get; set; }
@@ -318,6 +322,7 @@ internal sealed class ModifierDefinition
         if (source.MaxActivations.HasValue) MaxActivations = source.MaxActivations;
         if (source.MaxRange.HasValue) MaxRange = source.MaxRange;
         if (source.ProcChance.HasValue) ProcChance = source.ProcChance;
+        if (source.ReflectionDamageCap.HasValue) ReflectionDamageCap = source.ReflectionDamageCap;
         if (source.Duration.HasValue) Duration = source.Duration;
         if (source.SecondaryPower.HasValue) SecondaryPower = source.SecondaryPower;
         if (source.Radius.HasValue) Radius = source.Radius;
@@ -365,27 +370,29 @@ internal sealed class ModifierPowerDefinition
     }
 
     public float? DeathwardCooldown { get; set; }
+    public float? VoidcallerDelay { get; set; }
+    public float? VoidcallerRadius { get; set; }
+    public float? VoidcallerHeight { get; set; }
+    public int? SoulboundLimit { get; set; }
+    public float? SoulboundCooldown { get; set; }
+    public int? NecromancerMaxRaises { get; set; }
     public int? DeathwardMaxActivations { get; set; }
     public float? RegeneratingHealthPerSecondCap { get; set; }
     public float? ReflectionProcChance { get; set; }
 
-    public float? ExposedProcChance { get; set; }
     public float? ExposedDuration { get; set; }
-    public float? WeakenedProcChance { get; set; }
     public float? WeakenedDuration { get; set; }
-    public float? WitheredProcChance { get; set; }
     public float? WitheredDuration { get; set; }
     public float? CripplingJump { get; set; }
-    public float? CripplingProcChance { get; set; }
     public float? CripplingDuration { get; set; }
     public float? DisruptiveEitr { get; set; }
-    public float? DisruptiveProcChance { get; set; }
     public float? DisruptiveDuration { get; set; }
     public float? AdrenalineDrainGainReduction { get; set; }
-    public float? AdrenalineDrainProcChance { get; set; }
     public float? AdrenalineDrainDuration { get; set; }
-    public float? CorrosiveProcChance { get; set; }
+    public float? CorrosionPerSecond { get; set; }
     public float? CorrosiveDuration { get; set; }
+    public float? DisorientingDuration { get; set; }
+    public float? BlindingDuration { get; set; }
 
     public int? ReapingHealMaxActivations { get; set; }
     public float? ReapingMaxHealthPerKill { get; set; }

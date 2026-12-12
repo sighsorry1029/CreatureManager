@@ -9,7 +9,9 @@ namespace CreatureManager;
 // subsequent target validation/abandonment still run; no target IDs or timers are persisted.
 internal static class CreatureTargeting
 {
+    private const float CloseRange = 8f;
     private static readonly Dictionary<Character, TargetState> States = new();
+    private static readonly HashSet<int> AdditionalPrefabHashes = new();
     private static readonly Func<BaseAI, Vector3, bool> HavePath =
         AccessTools.MethodDelegate<Func<BaseAI, Vector3, bool>>(
             AccessTools.DeclaredMethod(typeof(BaseAI), "HavePath", new[] { typeof(Vector3) }));
@@ -28,7 +30,8 @@ internal static class CreatureTargeting
     // MonsterAI.UpdateTarget by the transpiler, rather than accessed through publicized C#.
     internal static Character? SelectTarget(Character? vanillaTarget, MonsterAI ai, Character creature, ZNetView view)
     {
-        if (CreatureManagerPlugin.PlayerTargetSwitching.Value != CreatureManagerPlugin.Toggle.On ||
+        var mode = CreatureManagerPlugin.PlayerTargetSwitching.Value;
+        if (mode is not (CreatureManagerPlugin.TargetSwitchMode.On or CreatureManagerPlugin.TargetSwitchMode.BossesEnforcersAndPrefabs) ||
             CreatureManagerPlugin.PlayerTargetSwitchChance.Value <= 0)
         {
             return vanillaTarget;
@@ -43,7 +46,9 @@ internal static class CreatureTargeting
         }
 
         ZDO zdo = view.GetZDO();
-        if (CreatureLevelManager.IsFrozenKingPhaseTwo(zdo))
+        if (CreatureLevelManager.IsFrozenKingPhaseTwo(zdo) ||
+            (mode == CreatureManagerPlugin.TargetSwitchMode.BossesEnforcersAndPrefabs &&
+             !creature.IsBoss() && !AdditionalPrefabHashes.Contains(zdo.GetPrefab()) && !CreatureKarmaManager.IsEnforcer(creature)))
         {
             States.Remove(creature);
             return vanillaTarget;
@@ -82,16 +87,26 @@ internal static class CreatureTargeting
         // A failed roll, empty candidate set or unreachable selection consumes this attempt.
         state.NextAttempt = now + CreatureManagerPlugin.PlayerTargetSwitchInterval.Value;
         int chance = CreatureManagerPlugin.PlayerTargetSwitchChance.Value;
-        if (chance < 100 && UnityEngine.Random.value * 100f >= chance)
+        float roll = chance < 100 ? UnityEngine.Random.value * 100f : 0f;
+        bool distantOnly = roll >= chance;
+        Vector3 origin = default;
+        float minDistanceSquared = 0f;
+        if (distantOnly)
         {
-            return vanillaTarget;
+            // Only the extra probability band restricts candidates. Random.value can be exactly 1.
+            float boostedChance = chance * CreatureManagerPlugin.DistantTargetSwitchChanceMultiplier.Value;
+            if (!(roll < boostedChance || boostedChance >= 100f)) return vanillaTarget;
+            origin = creature.transform.position;
+            minDistanceSquared = Mathf.Max(CloseRange * CloseRange, (current.transform.position - origin).sqrMagnitude);
         }
 
         Player? selected = null;
         int count = 0;
         foreach (Player player in Player.GetAllPlayers())
         {
-            if (player == current || !CanSelect(ai, creature, player)) continue;
+            if (player == null || player == current) continue;
+            if (distantOnly && (player.transform.position - origin).sqrMagnitude <= minDistanceSquared) continue;
+            if (!CanSelect(ai, creature, player)) continue;
             // Reservoir selection avoids sorting, temporary lists and a nearest-player bias.
             if (UnityEngine.Random.Range(0, ++count) == 0) selected = player;
         }
@@ -105,7 +120,7 @@ internal static class CreatureTargeting
 
     private static bool CanSelect(MonsterAI ai, Character creature, Player player)
     {
-        return player != null && !player.IsDead() && !player.m_aiSkipTarget &&
+        return !player.IsDead() && !player.m_aiSkipTarget &&
                !player.InGhostMode() && !player.InDebugFlyMode() &&
                !(player == Player.m_localPlayer && CinematicsManager.IsPlaying()) &&
                BaseAI.IsEnemy(creature, player) && !(ai.m_skipLavaTargets && player.AboveOrInLava()) &&
@@ -119,6 +134,19 @@ internal static class CreatureTargeting
     }
 
     internal static void ForgetCharacter(Character character) => States.Remove(character);
+
+    internal static void SetAdditionalPrefabs(string names)
+    {
+        AdditionalPrefabHashes.Clear();
+        foreach (string entry in names.Split(','))
+        {
+            string name = entry.Trim();
+            if (name.Length > 0) AdditionalPrefabHashes.Add(name.GetStableHashCode());
+        }
+
+        if (CreatureManagerPlugin.PlayerTargetSwitching.Value == CreatureManagerPlugin.TargetSwitchMode.BossesEnforcersAndPrefabs)
+            ResetRuntimeState();
+    }
 
     internal static void ResetRuntimeState() => States.Clear();
 }

@@ -1001,13 +1001,19 @@ internal static class CreatureYaml
         bool isDeathward = modifier.Equals("deathward", StringComparison.OrdinalIgnoreCase);
         bool isRegenerating = modifier.Equals("regenerating", StringComparison.OrdinalIgnoreCase);
         bool isReflection = modifier.Equals("reflection", StringComparison.OrdinalIgnoreCase);
+        bool isHoming = modifier.Equals("homing", StringComparison.OrdinalIgnoreCase);
+        bool isSoulbound = modifier.Equals("soulbound", StringComparison.OrdinalIgnoreCase);
+        bool isVoidcaller = modifier.Equals("voidcaller", StringComparison.OrdinalIgnoreCase);
+        bool isNecromancer = modifier.Equals("necromancer", StringComparison.OrdinalIgnoreCase);
         bool isReaping = modifier.Equals("reaping", StringComparison.OrdinalIgnoreCase);
+        bool isDisorienting = modifier.Equals("disorienting", StringComparison.OrdinalIgnoreCase);
         bool isStandardAffliction = modifier.Equals("exposed", StringComparison.OrdinalIgnoreCase) ||
                                     modifier.Equals("weakened", StringComparison.OrdinalIgnoreCase) ||
                                     modifier.Equals("withered", StringComparison.OrdinalIgnoreCase) ||
-                                    modifier.Equals("corrosive", StringComparison.OrdinalIgnoreCase);
+                                    modifier.Equals("blinding", StringComparison.OrdinalIgnoreCase);
         bool isSplitAffliction = modifier.Equals("crippling", StringComparison.OrdinalIgnoreCase) ||
-                                 modifier.Equals("disruptive", StringComparison.OrdinalIgnoreCase);
+                                 modifier.Equals("disruptive", StringComparison.OrdinalIgnoreCase) ||
+                                 modifier.Equals("corrosive", StringComparison.OrdinalIgnoreCase);
         bool isAdrenalineDrain = modifier.Equals("adrenalinedrain", StringComparison.OrdinalIgnoreCase);
         bool isToxicAura = modifier.Equals("toxicaura", StringComparison.OrdinalIgnoreCase);
         string format = GetModifierTupleFormat(
@@ -1026,6 +1032,14 @@ internal static class CreatureYaml
             isAdrenalineDrain,
             isToxicAura);
         if (legacyToxicDeath) format = "chance[, maxHealthPoison[, ignoredRadius[, ignoredEffect]]]";
+        if (isSoulbound) format = "chance[, radius[, maxLinks[, reconnectSeconds]]]";
+        if (isVoidcaller) format = "chance[, cooldownSeconds[, castSeconds[, radius[, dropHeight]]]]";
+        if (isNecromancer) format = "chance[, channelSeconds[, maxRaises]]";
+        if (modifier.Equals("blinding", StringComparison.OrdinalIgnoreCase)) format = "chance[, visibilityMeters[, procChance[, duration]]]";
+        if (isDisorienting) format = "chance[, procChance[, duration]]";
+        if (modifier.Equals("corrosive", StringComparison.OrdinalIgnoreCase))
+            format = "chance[, durabilityLossBonus[, corrosionPerSecond[, procChance[, duration]]]]";
+        if (isHoming) format = "chance[, strongHomingChance]";
         string modifierPath = $"{blockPath}.{(legacyToxicDeath ? "toxicDeath" : modifier)}";
         string text = GetYamlScalar(node);
         if (text.Length == 0)
@@ -1037,9 +1051,9 @@ internal static class CreatureYaml
         string[] tokens = SplitTuplePreserveEmpty(text);
         int maxValues = legacyToxicDeath ? 4 : isChanceOnly ? 1 :
             isReaping ? 9 :
-            isSplitAffliction || isAdrenalineDrain ? 5 :
-            isBlink || isDeathward || isBlamer || isStandardAffliction ? 4 :
-            isRegenerating || isKnockback || isReflection ? 3 : 2;
+            isSplitAffliction || isAdrenalineDrain || isVoidcaller ? 5 :
+            isSoulbound || isBlink || isDeathward || isBlamer || isReflection || isStandardAffliction ? 4 :
+            isNecromancer || isRegenerating || isKnockback || isDisorienting ? 3 : 2;
         bool invalidCount = tokens.Length < 1 || tokens.Length > maxValues;
         if (invalidCount)
         {
@@ -1060,7 +1074,7 @@ internal static class CreatureYaml
         }
 
         int numericCount = legacyToxicDeath ? usedTokenCount :
-            isBlink || isDeathward ? Math.Min(tokens.Length, 3) : tokens.Length;
+            isBlink || isDeathward || isReflection ? Math.Min(tokens.Length, 3) : tokens.Length;
         float[] values = new float[numericCount];
         for (int index = 0; index < numericCount; index++)
         {
@@ -1112,9 +1126,51 @@ internal static class CreatureYaml
             {
                 definition.Cooldown = values[1];
             }
+            else if (isDisorienting)
+            {
+                definition.ProcChance = values[1];
+            }
             else
             {
                 definition.Power = values[1];
+            }
+        }
+
+        if (isSoulbound)
+        {
+            if (tokens.Length >= 3)
+            {
+                if (!int.TryParse(tokens[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int links))
+                    return Invalid(modifierPath, "Soulbound maxLinks must be an integer.");
+                definition.MaxActivations = links;
+            }
+            if (values.Length >= 4) definition.Cooldown = values[3];
+            if (!ValidateSoulbound(definition, modifierPath)) return false;
+        }
+
+        if (isVoidcaller)
+        {
+            if (values.Length >= 3) definition.Duration = values[2];
+            if (values.Length >= 4) definition.Radius = values[3];
+            if (values.Length >= 5) definition.MaxRange = values[4];
+            if (!ValidateVoidcaller(definition, modifierPath)) return false;
+        }
+
+        if (isNecromancer)
+        {
+            if (definition.Power is <= 0f)
+            {
+                CreatureManagerPlugin.Log.LogWarning($"{modifierPath} channelSeconds must be greater than zero.");
+                return false;
+            }
+            if (tokens.Length == 3)
+            {
+                if (!int.TryParse(tokens[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int maxRaises) || maxRaises < 1)
+                {
+                    CreatureManagerPlugin.Log.LogWarning($"{modifierPath} maxRaises must be a positive integer.");
+                    return false;
+                }
+                definition.MaxActivations = maxRaises;
             }
         }
 
@@ -1188,6 +1244,11 @@ internal static class CreatureYaml
             definition.ReapingScaleCap = values[8];
         }
 
+        if (isDisorienting && values.Length >= 3)
+        {
+            definition.Duration = values[2];
+        }
+
         if (isStandardAffliction && values.Length >= 3)
         {
             definition.ProcChance = values[2];
@@ -1213,11 +1274,21 @@ internal static class CreatureYaml
             definition.Duration = values[4];
         }
 
+        if (definition.ProcChance is < 0f or > 1f)
+            return Invalid(modifierPath, "Affliction procChance must be between 0 and 1.");
+
         if (isReflection && values.Length >= 3)
         {
             definition.ProcChance = values[2];
+            if (tokens.Length == 4)
+            {
+                if (!int.TryParse(tokens[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out int cap) || cap < 0)
+                    return Invalid(modifierPath, "damageCap must be a non-negative integer (0 = unlimited).");
+                definition.ReflectionDamageCap = cap;
+            }
         }
 
+        if (!ValidateCombatModifier(definition, modifier, modifierPath)) return false;
         if (!enforcer)
         {
             ValidateLevelModifier(definition, modifier, modifierPath);
@@ -1258,7 +1329,7 @@ internal static class CreatureYaml
         if (isStandardAffliction) return "chance[, power[, procChance[, duration]]]";
         if (isSplitAffliction) return "chance[, primaryPower[, secondaryPower[, procChance[, duration]]]]";
         if (isAdrenalineDrain) return "chance[, currentAdrenalineRemoved[, adrenalineGainReduction[, procChance[, duration]]]]";
-        if (isReflection) return "chance[, reflectedDamage[, procChance]]";
+        if (isReflection) return "chance[, reflectedDamage[, procChance[, damageCap]]]";
         if (isToxicAura) return "chance[, maxHealthPoison]";
         return "chance[, power]";
     }
@@ -1305,6 +1376,10 @@ internal static class CreatureYaml
         }
 
         if (definition.Power.HasValue &&
+            !modifier.Equals("blinding", StringComparison.OrdinalIgnoreCase) &&
+            !modifier.Equals("soulbound", StringComparison.OrdinalIgnoreCase) &&
+            !modifier.Equals("voidcaller", StringComparison.OrdinalIgnoreCase) &&
+            !modifier.Equals("necromancer", StringComparison.OrdinalIgnoreCase) &&
             !modifier.Equals("juggernaut", StringComparison.OrdinalIgnoreCase) &&
             !modifier.Equals("chameleon", StringComparison.OrdinalIgnoreCase) &&
             definition.Power.Value is < 0f or > 1f)
@@ -1474,6 +1549,42 @@ internal static class CreatureYaml
         return true;
     }
 
+    private static bool ValidateCombatModifier(ModifierDefinition definition, string modifier, string path)
+    {
+        if (modifier.Equals("homing", StringComparison.OrdinalIgnoreCase) && definition.Power is < 0f or > 1f)
+            return Invalid(path, "Homing expects chance%, strongHomingChance (0-1).");
+        if (modifier.Equals("corrosive", StringComparison.OrdinalIgnoreCase) &&
+            (definition.Power is < 0f or > 1f || definition.SecondaryPower is < 0f or > 1f ||
+             definition.Duration is < 0.1f))
+            return Invalid(path, "Corrosive expects chance%, durabilityLossBonus (0-1), corrosionPerSecond (0-1), procChance (0-1), duration (at least 0.1 s).");
+        if (modifier.Equals("defiant", StringComparison.OrdinalIgnoreCase) && definition.Power is < 0f or > 0.9f)
+            return Invalid(path, "Defiant maximum damage reduction must be between 0 and 0.9.");
+        if (modifier.Equals("overwhelming", StringComparison.OrdinalIgnoreCase) && definition.Power is < 0f or > 1f)
+            return Invalid(path, "Overwhelming maximum damage bonus must be between 0 and 1.");
+        if (modifier.Equals("blinding", StringComparison.OrdinalIgnoreCase) &&
+            (definition.Power is < 1f or > 64f || definition.Duration is < 0.1f))
+            return Invalid(path, "Blinding requires visibility of 1-64 m, a procChance of 0-1 and duration of at least 0.1 s.");
+        return true;
+    }
+
+    private static bool ValidateSoulbound(ModifierDefinition definition, string path)
+    {
+        if (definition.Power is <= 0f or > 64f || definition.MaxActivations is < 1 or > 8 ||
+            definition.Cooldown is < 1f or > 3600f)
+            return Invalid(path, "Soulbound requires radius above 0 and at most 64 m, 1-8 links and reconnect time 1-3600 s.");
+        return true;
+    }
+
+    private static bool ValidateVoidcaller(ModifierDefinition definition, string path)
+    {
+        if (definition.Power is < 1f or > 3600f ||
+            (definition.Duration is float seconds && !ModifierDefinition.ValidVoidcallerCastSeconds(seconds)) ||
+            (definition.Radius is float radius && !ModifierDefinition.ValidVoidcallerRadius(radius)) ||
+            definition.MaxRange is <= 0f or > 32f)
+            return Invalid(path, "Voidcaller requires cooldown 1-3600 s, cast time 0.5-30 s, radius 1-8 m and drop height above 0 and at most 32 m.");
+        return true;
+    }
+
     private static bool ValidateNormalizedModifier(string modifier, ModifierDefinition? definition, string path)
     {
         if (definition == null || !definition.Chance.HasValue || !IsFinite(definition.Chance.Value))
@@ -1495,10 +1606,24 @@ internal static class CreatureYaml
             return Invalid(path, $"modifiers.{modifier} must contain only finite numbers.");
         }
 
+        if (!ValidateCombatModifier(definition, modifier, path)) return false;
+        if (modifier.Equals("soulbound", StringComparison.OrdinalIgnoreCase) && !ValidateSoulbound(definition, path))
+            return false;
+
+        if (modifier.Equals("voidcaller", StringComparison.OrdinalIgnoreCase) && !ValidateVoidcaller(definition, path))
+            return false;
+
+        if (modifier.Equals("necromancer", StringComparison.OrdinalIgnoreCase) && definition.Power is <= 0f)
+        {
+            return Invalid(path, $"modifiers.{modifier}.channelSeconds must be greater than zero.");
+        }
+
         if (definition.MaxActivations is < 1 || definition.ReapingHealMaxActivations is < 1)
         {
             return Invalid(path, $"modifiers.{modifier} activation counts must be integers of 1 or greater.");
         }
+        if (definition.ReflectionDamageCap is < 0)
+            return Invalid(path, $"modifiers.{modifier}.damageCap must be a non-negative integer (0 = unlimited).");
 
         ValidateLevelModifier(definition, modifier, $"{path}.modifiers.{modifier}");
         return true;

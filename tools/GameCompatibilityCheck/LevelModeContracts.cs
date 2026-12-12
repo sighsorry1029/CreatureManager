@@ -661,6 +661,27 @@ Bonemass:
                 return (IDictionary)Select("GetEffectiveModifierDefinitions", Select("GetRuleSearch", character, full))!;
             }
             float? Power(object value) => (float?)value.GetType().GetProperty("Power")!.GetValue(value);
+            int ReflectionCap(bool boss = false, bool enforcer = false)
+            {
+                SetContext(boss, enforcer);
+                return (int)Select("SelectReflectionDamageCap", RuleContext, full, enforcer)!;
+            }
+            const string reflectionRules = @"Global: {modifiers: {reflection: '5, 0.1, 0.5, 12'}}
+Boss: {modifiers: {reflection: '10, 0.1, 0.5, 40'}}
+Swamp: {modifiers: {reflection: '5, 0.1, 0.5, 18'}}
+Bonemass: {modifiers: {reflection: '20, 0.2'}}
+Enforcer: {modifiers: {reflection: '10, 0.1, 0.5, 0'}}";
+            var merged = OrdinaryModifiers(reflectionRules);
+            Require(ReflectionCap() == 18 && (int?)merged["reflection"]!.GetType().GetProperty("ReflectionDamageCap")!
+                .GetValue(merged["reflection"]) == 18, "partial prefab inherits the same biome cap for rules and compendium");
+            Require(ReflectionCap(boss: true) == 40 && ReflectionCap(boss: true, enforcer: true) == 0,
+                "ordinary boss and boss-flagged leader resolve independent caps");
+            OrdinaryModifiers(reflectionRules.Replace("Enforcer: {modifiers: {reflection: '10, 0.1, 0.5, 0'}}",
+                "Enforcer: {modifiers: {reflection: 10}}"));
+            Require(ReflectionCap(enforcer: true) == 18, "partial leader rule inherits ordinary cap");
+            OrdinaryModifiers(reflectionRules.Replace("Bonemass: {modifiers: {reflection: '20, 0.2'}}",
+                "Bonemass: {modifiers: [], enforcer: {modifiers: []}}"));
+            Require(ReflectionCap() == 25 && ReflectionCap(enforcer: true) == 25, "explicit clears restore fallback cap");
             const string inheritedModifiers = "Global: {modifiers: {fire: '8, 0.2', frost: 7}}\n";
             var inherited = OrdinaryModifiers(inheritedModifiers + "Swamp: {modifiers: {fire: 20}}\nBonemass: {modifiers: {}}\n");
             Require(inherited.Count == 2 && Chance(inherited["fire"]!) == 20 && Power(inherited["fire"]!) == 0.2f &&

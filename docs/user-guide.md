@@ -80,16 +80,22 @@ The supported surface is intentionally narrower than a full prefab database dump
 
 ### Combat Target Switching
 
-The synchronized `7 - AI` settings add optional combat target switching, independently of levels and modifiers:
+The synchronized `6 - AI` settings add optional combat target switching, independently of levels and modifiers:
 
 | Setting | Default |
 | --- | --- |
 | `Player Target Switching` | `Off` |
+| `Additional Target Switching Prefabs` | Empty |
 | `Player Target Switch Interval (s)` | `10` |
 | `Player Target Switch Chance (%)` | `25` |
+| `Distant Target Switch Chance Multiplier` | `1` (range `1`–`4`) |
 | `Player Target Hold Duration (s)` | `5` (range `0`–`30`) |
 
-When enabled, an alerted, untamed MonsterAI creature (including bosses and Enforcers) can choose a sensed, hostile player other than its current target, with a path check before switching. One player is sufficient when an animal is currently tanking. Attempts wait the configured interval and use normal target-search ticks. Valid selections are retained for the configured hold duration, released on the next search tick; attacks are not interrupted and normal pursuit abandonment remains active. Death, lost sensing or a blocked path can end a hold early. A hold duration of `0` disables holding; switching attempts still follow the configured interval. An active hold takes precedence over the switch interval, so it is not interrupted by another switching attempt. Failed rolls, missing candidates and unreachable selections consume the interval. Changing any of these settings clears pending attempts and holds and restarts the attempt interval; Off returns to normal selection on the next search.
+`Off` uses normal targeting. `On` allows all eligible creatures to switch targets. `BossesEnforcersAndPrefabs` enables switching for bosses, CM Enforcers, and the exact prefab names in `Additional Target Switching Prefabs`. Leave the list empty for bosses and Enforcers only, or enter comma-separated names such as `Troll, Gjall`. Names are case-sensitive. An Enforcer minion qualifies if it is itself a boss or its prefab is listed.
+
+An eligible, alerted, untamed MonsterAI can choose a sensed, hostile player other than its current target, with a path check before switching. One player is sufficient when an animal is currently tanking. Attempts wait the configured interval and use normal target-search ticks. Valid selections are retained for the configured hold duration, released on the next search tick; attacks are not interrupted and normal pursuit abandonment remains active. Death, lost sensing or a blocked path can end a hold early. A hold duration of `0` disables holding; switching attempts still follow the configured interval. An active hold takes precedence over the switch interval, so it is not interrupted by another switching attempt. Failed rolls, missing candidates and unreachable selections consume the interval. Changing the mode, chance or timing clears pending attempts and holds. Editing the prefab list does the same in restricted mode.
+
+The base chance selects uniformly among all eligible alternatives. A multiplier above `1` adds a chance to select players more than 8 m from the creature and strictly farther away than its current target, measured in 3D. For example, at `25%` and `2`, each attempt has a 25% chance to select from all alternatives and another 25% chance to select only from the farther ones. If no player qualifies for the bonus, the creature keeps its normal AI choice for that roll. Total chance is capped at 100%.
 
 Tamed creatures and FrozenKing phase 2 are excluded. This feature does not identify ranged attackers or override ability-specific targeting (such as independently targeted meteors). Decisions run only on the creature's network owner, including in dedicated-server games.
 
@@ -171,9 +177,106 @@ Merge these fields into any existing target. Each field checks the prefab's role
 
 ## Combat Modifiers
 
-`Global Modifiers`, `Boss Modifiers`, and `Enforcer Modifiers` in `2 - Levels` independently accept `Max4`, `Max3`, `Max2`, `Max1`, or `Off` (default: `Max4`). MaxN limits new automatic rolls; it does not trim previously stored, inherited, or explicitly forced modifiers. Off disables effects and icons without deleting stored values.
+`Global Modifiers`, `Boss Modifiers`, and `Enforcer Modifiers` in `2 - Levels` independently accept `Off` or `Max1` through `Max8` (default: `Max4`). At `Max1`–`Max4`, each group rolls once and surplus winners are trimmed at random. At `Max5`–`Max8`, each successful group gets one more roll using the remaining eligible effects and their original weights. First picks are kept. If the extra picks exceed the available slots, the game chooses randomly among them. A roll can yield fewer effects than the limit. Existing, inherited and explicitly forced modifiers keep their assignments. Off disables effects and icons without deleting stored values.
 
-Configure modifier chances and powers in `modifier.yml`. The [README showcase](../README.md#combat-modifiers) and in-game Compendium describe all 32 effects.
+Configure modifier chances and powers in `modifier.yml`. The [README showcase](../README.md#combat-modifiers) and in-game Compendium describe all 40 effects.
+
+**Homing** uses `homing: 5, 0.5` under `modifiers`. The first number is the Special group roll weight. The second is the probability of strong tracking on the first volley of each attack, from 0 to 1. Omitting it inherits the parent setting or defaults to 0.5. Use 0 for weak tracking on every shot or 1 for a strong first volley on every attack.
+
+A single shot counts as the first volley. Pellets fired together share one roll but scatter independently. Later volleys of the same attack always use weak tracking. Only monsters with a suitable direct projectile attack can roll Homing. Automatic rolls keep Homing and Undodgeable separate so a dodge roll can still work. Explicit assignments are preserved.
+
+| Tracking | Initial angle | Turn limit | When steering stops near the target |
+| --- | --- | --- | --- |
+| Strong | Up to 75°, reduced at close range | 720°/s | Within 0.05 seconds of travel |
+| Weak | 60° even at close range | 648°/s | Within 0.105–0.24 seconds of travel |
+
+Shots fly freely for 0.08 seconds, then turn toward the same player for up to 3 seconds from launch. Outdoors they can veer sideways or upward. In dungeons they launch within 8 degrees of either side of the cone. Moving sideways can evade a weak volley. Time a dodge or block against a strong one.
+
+The stopping distance uses initial speed and is capped at half the starting distance. Wide shots and bursts get more room to miss, especially slow, wide shots. For example, a weak Hatchling shot at 15 m/s from 10 m away stops turning at 3.6 m. A weak GoblinKing beam at 40 m/s from 20 m away stops at 8.4 m. Once steering stops, the shot cannot reacquire the target.
+
+Steering also ends if the shot stops, the player dies or disappears, or the projectile changes owners. Normal collision, gravity and lifetime rules still apply. Homing adds no separate trail or sound.
+
+**Unflinching** can roll on creatures that build up stagger or react to a perfect parry. For vanilla and custom creatures, automatic rolls check the active animation controller for a `stagger` trigger. Eikthyr's `eikthyrnir_animator_new` controller has the trigger but no transition, so it is excluded. Other custom controllers with disconnected triggers can still pass the check. Set `unflinching: 0` for those prefabs. The check leaves existing rolls, inherited effects and explicit console assignments unchanged.
+
+**Fire, Frost and Lightning** convert 50% of the hit's blunt, slash, pierce, fire, frost and lightning damage and 25% of its poison and spirit damage. If several of these modifiers are active, they split the converted amount equally. Each then adds its own bonus using the original damage types listed above, counting poison and spirit at half value. Untyped, chop, pickaxe and non-player-only damage stay unchanged and contribute nothing.
+
+Resistance and immunity apply after conversion. For example, a hit with 100 pierce, 100 poison and 100 fire with a 20% Fire bonus becomes 50 pierce, 75 poison and 225 fire. Poison immunity removes the remaining 75 poison. The 225 fire still goes through the target's fire resistance.
+
+**On-hit Afflictions** roll independently on each eligible damaging hit. The first value controls how often the creature gains the modifier. The last two values are `procChance` (0–1, default `0.5`) and duration in seconds. A successful roll refreshes the duration, even when a different creature applies the same effect. A failed roll leaves the existing timer alone. Toxic Aura applies its periodic poison separately.
+
+**Disruptive** increases stamina and Eitr costs. With `disruptive: 5, 0.5, 1, 0.5, 6`, each damaging hit has a 50% chance to multiply stamina costs by 1.5 and Eitr costs by 2 for 6 seconds. Recovery stays the same.
+
+These entries show the v2 defaults for ordinary creatures. Bosses and Enforcers use weight 10 for these three effects.
+
+```yaml
+overwhelming: 5, 0.4
+defiant: 5, 0.6
+blinding: 5, 4, 0.5, 3
+```
+
+**Overwhelming** adds up to 40% outgoing damage (maximum bonus 0–1). **Defiant** reduces incoming damage by up to 60% (maximum reduction 0–0.9). Each scales continuously with the fraction of health missing before the hit. At half health these defaults give 20% more outgoing damage and 30% less incoming damage. Their multipliers stack with Enraged and Armored on the damage types those effects cover. Healing weakens the effects and their red embers or blue shards.
+
+**Enraged** boosts the blunt, slash and pierce damage left after elemental conversion by 15% by default. A 100 blunt hit with default Fire and Enraged deals 57.5 blunt and 70 fire before defenses. CreatureManager checks the creature’s actual attacks and ammunition at spawn. Creatures with only elemental or tool damage skip Enraged. Custom projectiles with unknown damage can still qualify.
+
+**Armored** reduces incoming blunt, slash, pierce, chop and pickaxe damage by 30% by default. **Adaptive** remembers the strongest of fire, frost, lightning, poison and spirit in the first hit containing any of them, even if physical damage is higher. The first hit lands in full for that element. For the next 5 seconds, Adaptive reduces that element alone by 50% by default. Subsequent hits neither switch the element nor extend the timer.
+
+**Blinding** limits sight to 4 m for 3 seconds by default. After the weight, set the sight radius around the player (1–64 m), proc chance (0–1), and duration (at least 0.1 seconds). Mist thickens over the last quarter of the radius. Distant creature and player nameplates, stars, modifiers, boss and Enforcer bars, and floating damage numbers disappear for the affected player. Personal health, stamina, status icons and audio remain available. Nearby players can see the dark smoke. Automatic rolls never pair it with Disorienting on the same creature. Try `cm:spawn Greydwarf blinding` or use `addstatus CMS_Blinding` for a continuous local preview until `clearstatus`.
+
+To enable **Soulbound** in an existing file, add `soulbound: 5, 24, 3, 10` under the desired `modifiers` block. The values are Defense group chance/weight, 3D radius (above 0 and up to 64 m), maximum links (1–8), and search cooldown (1–3600 seconds). New files use a weight of 5 for ordinary creatures and 10 for bosses and Enforcers. To apply the new boss defaults to an existing file, set `soulbound: 10, 24, 3, 20` under `Boss.modifiers`. Try `cm:spawn Greydwarf soulbound` near other Greydwarfs and alert the group.
+
+When a Soulbound creature first becomes alert, it links to as many visible, non-hostile creatures as its limit allows. Follow the turquoise threads to find them. Other Soulbound creatures, bosses, Enforcers, players, their summons and tamed animals cannot serve as anchors. Enforcer minions and raised creatures can. One remaining thread blocks combat hits and ongoing poison, fire and spirit damage. Kill the linked creatures, separate them or put a wall between them to break the links.
+
+After that first search, the creature can add one link per cooldown while alerted. If all slots are full, the first broken link starts the cooldown. Further losses keep that deadline until the last thread breaks, which starts a fresh cooldown (20 seconds for bosses and 10 seconds for ordinary creatures and Enforcers by default). A search that finds no allies also uses the cooldown. Losing alert breaks all links. Becoming alert again resumes one-at-a-time recovery.
+
+**Voidcaller** uses `chance, cooldownSeconds, castSeconds, radius, dropHeight` under `modifiers`. The first value is the Special group chance/weight. Cooldown ranges from 1 to 3600 seconds, cast time from 0.5 to 30 seconds and horizontal radius from 1 to 8 m. Outdoor drop height must be greater than 0 and at most 32 m.
+
+| Target | Default rule |
+| --- | --- |
+| Global | `voidcaller: 5, 25, 1, 3, 8` |
+| Enforcer | `voidcaller: 10, 20, 1, 3, 8` |
+| Boss | `voidcaller: 10, 15, 1, 3, 8` |
+
+If you used an earlier four-value test rule, insert the radius before the drop height. The fourth value always sets the radius, and an omitted fifth value inherits the height. Try `cm:spawn Greydwarf voidcaller` to test it.
+
+An alerted Voidcaller finishes its current attack, then considers only visible hostile players who personally damaged it in the last 60 seconds. It marks the one farthest away horizontally. If nobody qualifies, it waits. Damage from tames or summons never counts for their owner. Applying poison, fire or spirit damage counts when the effect is accepted. Subsequent damage ticks do not refresh the timer.
+
+Each Voidcaller tracks attackers separately using world time, even with Karma off. The server checks the 60-second window when approving a cast. An active warning can finish after that window expires.
+
+Outdoors, the gate can reach up to 64 m including height differences. The creature’s ordinary sight range stays unchanged. In dungeons, the player must be in the same zone, within the creature’s normal sight range and within 32 m both horizontally and vertically. Stealth, walls and mist still affect visibility. The gate checks range and visibility again before pulling the player.
+
+The caster stops moving and attacking and turns to follow the marked player during the warning. Stagger, knockback or loss of alert interrupts the cast. A creature with both Voidcaller and Necromancer finishes one ritual before starting the other.
+
+The circle stays at the player’s foot position when the cast starts, even in midair. Only that player can be pulled. The ring shows the configured horizontal radius. To escape, be outside the ring or more than 5 m above or below the original point when the cast finishes. Jumping in place within those limits does not prevent the pull. The cooldown applies even on a miss or interruption. A successful pull grants 10 seconds of protection from further gates.
+
+Outdoors the gate looks for ground up to 32 m below the caster and checks several directions and distances to clear large creatures and their wings. The configured drop height is measured from the landing surface, even when the caster is flying. Normal fall damage applies. In a dungeon the gate opens on the floor in front of the caster, within 1 m of its elevation. A blocked or unsafe exit cancels the pull. The gate never moves a player between an interior and the open world.
+
+Necromancer requires an untamed MonsterAI creature. The three values set its Special group roll weight, channel time in seconds and lifetime limit on successful raises. To use the defaults in an existing `modifier.yml`, set the entry under each corresponding `modifiers` block.
+
+| Block | Default entry |
+| --- | --- |
+| Global | `necromancer: 5, 3, 5` |
+| Enforcer | `necromancer: 10, 3, 7` |
+| Boss | `necromancer: 10, 3, 10` |
+
+A Necromancer senses an eligible ally's death within 32 m in any direction. It must still be within 32 m when it selects the corpse. Once selected, it can briefly move outside that range while approaching the death site. It checks horizontal progress every 0.5 seconds and abandons the corpse after 3 seconds without getting at least 0.5 m closer than its previous recorded best. Other Necromancers can still raise it.
+
+During a ritual, green wisps surround the caster and a glowing seal marks the death site. The seal fades when channeling ends. Only a successful raise produces the rising burst and its sound.
+
+To start and sustain the channel outdoors or in a dungeon, the caster must see the death site, stay within 32 m in three dimensions, and be within horizontal reach. Horizontal reach is the caster's body radius plus 2 m, limited to 3–7 m. The caster may drift up to 2 m horizontally from where it started channeling. Stagger and knockback interrupt the ritual. Only a successful raise spends a use. After the last use, the Necromancer icon disappears from the health bar.
+
+Each Necromancer can raise a fallen ally once per death. If that ally dies again, even the same Necromancer can raise it again. Each successful raise counts toward the caster's lifetime limit. The ally returns at full health with the stars, CM modifiers and spent Deathward charges it had when it died.
+
+Bosses, Enforcers and their minions, tames, player summons and Necromancers remain ineligible. Raised creatures grant no ordinary character or ragdoll loot and do not trigger CM Karma or Omen rewards on death.
+
+**Disorienting** immediately reverses manual movement on the keyboard and controller while three lavender lights circle above your head. Aim, dodge direction, jump, crouch and vehicle controls keep their usual inputs. Movement returns as soon as the timer expires.
+
+In `modifier.yml`, use `disorienting: 5, 0.5, 2` under Global and `disorienting: 10, 0.5, 2` under Boss and Enforcer. These are the defaults for new files. The values are the Affliction roll weight, proc chance and duration in seconds. An omitted duration inherits from earlier rules and defaults to 2 seconds.
+
+You can see active Afflictions on other players within 40 m. To hide them, turn off `Show Affliction Effects on Other Players` in `1 - General` (default `On`). This setting affects only your view of other players. Your own effects and combat rules stay the same.
+
+Exposed scatters orange embers from the chest. Weakened sheds grey ash near the arms, and Withered sends violet wisps upward. Crippling gathers icy mist at the ankles. Disruptive flickers with cyan sparks, Adrenaline Drain draws gold light downward, and Corrosive drips yellow-green droplets from armor. Overlapping effects thin out per player. Only the affected player sees the brief flash from an instant adrenaline drain with no ongoing gain reduction. Toxic Aura retains its poison cloud and the game's poison effect on affected players.
+
+**Combat effects.** Vortex draws a blue spiral into the impact point. Reflection sends red sparks toward the attacker. Green wisps mark Reaping gains, and a golden shell breaks when Deathward saves a creature. Vampiric draws red fragments inward only after the creature regains health. Nearby players can see and hear these effects. Rapid triggers may share one animation without reducing damage, healing or growth.
 
 ### Modifier rules and upgrades
 
@@ -192,7 +295,9 @@ Troll:
 
 Set `modifiers: []` to clear lower layers at that scope. An empty map or omitted field inherits. Place `modifierDistanceScaling` on an ordinary target. Leader chance overrides are applied after distance scaling. Define groups locally in this file or use group names from `levels.yml` and its split files. If two level files use the same name for different members, declare the intended group in `modifier.yml`.
 
-Only `modifier.yml` supplies automatic modifier rules. When it is missing, new and existing installations create the full default tables. An existing empty or comment-only file stays empty and supplies no automatic rolls. This also applies to files created by earlier development builds.
+**Upgrading to modifier defaults v2.** When you first start a single-player world, host multiplayer or start a dedicated server, CreatureManager installs the 40-effect defaults into `modifier.yml`. It saves any existing file, including a customized, empty or comment-only file, as `modifier.v1.<UTC timestamp>.yml.bak` in the same folder. The BepInEx log shows the backup path. Previously disabled effects can roll again. Copy the desired weights, power values and exclusions from the backup into the active file. Joining another server uses that server's rules.
+
+`modifier-defaults-version.txt` records `2` after the upgrade. Keep this file with `modifier.yml` when moving the configuration to another installation. Subsequent starts use your edits, including an empty configuration. Deleting only the active file regenerates v2 defaults. If the upgrade was interrupted, the next local world startup resumes it using the pending record.
 
 The loader skips `modifiers` and `modifierDistanceScaling` in all active level files, and `modifiers` on Enforcer defaults and individual summons in `karma.yml`. On the host or dedicated server, the first such entry in each file produces a migration notice. To retain custom chances, powers, disabled effects (`0`), clears (`[]`) and distance scaling, move those values into `modifier.yml`. For a selected leader prefab use `prefab.enforcer` or `prefab.biome.enforcer`. A biome selector uses the leader's position at the roll. Outdoor and dungeon candidates for the same prefab in the same biome share that rule. Use matching builds on all peers. Hot reload affects future rolls; existing stored rolls are preserved.
 
@@ -200,15 +305,33 @@ The loader skips `modifiers` and `modifierDistanceScaling` in all active level f
 
 Every modifier tuple requires `chance` first. Later values form an optional trailing suffix: stop after the last value you want to override. Omitted values inherit through the normal rule chain and otherwise use runtime defaults. Explicit `0` is a supplied value subject to normal field validation, while empty interior slots such as `10, , 5` are invalid.
 
+### Reflection
+
+The fourth value in `reflection: 5, 0.1, 0.5, 25` caps each activation at 25 damage. A creature that rolls Reflection has a 50% chance to return 10% of the health it actually loses to a melee hit. An 80 HP loss returns 8 damage and a 400 HP loss returns 25. Set the cap to `0` for unlimited damage, or omit it to inherit the next applicable cap. The fallback is 25.
+
+The server reads the cap when it approves the hit, so reloading `modifier.yml` also updates the cap for existing creatures. Biome rules use the creature's recorded spawn point when available and its synchronized position otherwise. The rolled reflection ratio and trigger chance stay with the creature.
+
+### Corrosive
+
+Use `corrosive: 5, 0.5, 0.01, 0.5, 5` for a roll weight of 5, 50% extra wear, 1% corrosion per second, a 50% chance per hit and a 5-second duration. The second and third values can each be set to zero independently.
+
+Extra wear applies to all equipped items that use durability. Each second, the item with the lowest remaining durability percentage also loses a share of its own maximum durability. Ties are random. A shield at 200/800 takes priority over a sword at 100/200 and loses 8 durability per second with the defaults. Corrosion itself never receives the wear bonus.
+
+Equipping or removing gear changes the candidates for the next tick. Broken items drop out of selection. A new trigger refreshes the active duration while keeping the original strength and progress toward the next tick. A fractional final second deals proportional corrosion when the effect expires naturally.
+
 ### Toxic Aura
 
-Toxic Aura replaces Toxic Death. Use `toxicAura: chance, maxHealthPoison`, for example `toxicAura: 10, 0.1`. In `modifier.yml`, `toxicDeath` is accepted as an alias: chance and power are preserved, while old radius/effect values are ignored. In the same modifier block, explicit `toxicAura` wins regardless of order and the two entries are never merged. New `toxicAura` entries accept only chance and optional power. A compatibility notice is logged once per session; existing files are not rewritten or populated automatically. The radius is the larger XZ extent of the live body collider plus 3m, so creature scaling is included. Poison is reapplied once per second through vanilla poison/resistance rules, without additional attacker damage multipliers; it does not stack as direct damage per second. Only the creature's network owner applies damage. Each client maintains a local particle-only visual extracted from `blob_aoe`, with no `Aoe`, `ZNetView` or repeated effect RPCs. Death, taming, disabled effects and scene teardown stop it; there is no death burst or lingering pool.
+Toxic Aura replaces Toxic Death. Use `toxicAura: chance, maxHealthPoison`, for example `toxicAura: 10, 0.1`. In `modifier.yml`, `toxicDeath` is accepted as an alias: chance and power are preserved, while old radius/effect values are ignored. In the same modifier block, explicit `toxicAura` wins regardless of order and the two entries are never merged. New `toxicAura` entries accept only chance and optional power. A compatibility notice is logged once per session; existing files are not rewritten or populated automatically. The radius is the larger XZ extent of the live body collider plus 3m, so creature scaling is included. Poison is reapplied once per second through vanilla poison/resistance rules, without additional attacker damage multipliers; it does not stack as direct damage per second. Only the creature's network owner applies damage. Each client draws a low cloud and bubbles at the edge of the horizontal radius, with no `Aoe`, `ZNetView` or repeated effect RPCs. Death, taming, disabled effects and scene teardown stop it; there is no death burst or lingering pool.
 
 **Upgrading from Toxic Death:** the new default poison strength is `0.1`, and a value of `0.3` copied into `modifier.yml` gives the recurring aura that stronger setting. Review both creature and Enforcer entries when moving old blocks. To use the new default strength, change the second tuple value to `0.1` while keeping your chance, for example `toxicDeath: 10, 0.1, 4, blob_aoe`, or replace it with `toxicAura: 10, 0.1`. Existing saved Toxic Death flags also become Toxic Aura; old per-creature power/radius/effect fields are not migrated, and a missing new aura power uses `0.1`.
 
 ### Blink
 
-Blink always uses the built-in `fx_Adrenaline1` effect. Configure `blink: chance, cooldown, maxRange` in `modifier.yml`. An existing fourth tuple value (including `none`) is accepted but ignored; stored creature effect names are also ignored. Existing YAML files are not rewritten. This prevents custom effect prefabs from creating unintended network or gameplay objects; Blink's chance, cooldown and range remain configurable.
+Configure `blink: chance, cooldown, maxRange` in `modifier.yml`. Blink and its extended attack range become available 3 seconds after the creature becomes alert. This delay is fixed. A shell of blue shards contracts at departure and expands around the creature on arrival. Its size follows the creature’s collider. The old fourth tuple value (including `none`) and saved effect names are ignored. Existing YAML files stay intact.
+
+Blink and Voidcaller icons stay visible throughout their cooldowns. Deathward hides its icon during cooldown, keeping its slot until the last charge is spent.
+
+In multiplayer, nearby clients play Blink and Necromancer effects locally using synchronized events. Each effect has a 100 m viewing range. Install the same CreatureManager build on the server and clients to see both ends of a blink.
 
 ### Karma, Omen, and Reaping Kill Credit
 
@@ -222,7 +345,7 @@ Reaping is independent of this contributor policy: all creature and player death
 
 ## Star Loot Scaling
 
-The synchronized `[6 - Loot]` settings in `BepInEx/config/sighsorry.CreatureManager.cfg` work independently of `Enable Level System`:
+The synchronized `[5 - Loot]` settings in `BepInEx/config/sighsorry.CreatureManager.cfg` work independently of `Enable Level System`:
 
 | Setting | Default | Behavior |
 |---|---|---|
@@ -248,7 +371,7 @@ Karma is a regional pressure system based on a sliding 3x3 neighborhood of vanil
 
 Enforcers turn high Karma into encounters. Biome and dungeon tables in `karma.yml` select the Enforcer, minions, level bonus, bonus loot, and location restrictions. Set the leader's modifiers in `modifier.yml`. Nearby overlapping player regions are evaluated as one connected check region to avoid duplicate rolls for the same group.
 
-New default `karma.yml` files include three DeepNorth encounters: Barka alone outdoors, ElakingMole with one Elaking in `TheHole01`, and JotunWarrior with one BlobMork in `MorkBorg`. Each uses `[40, 30, 2]` for required Karma, consumed Karma, and additional level bonus, inherits the Enforcer modifier rules, and grants its Enforcer's trophy plus two Silver Necklaces as bonus loot. The level bonus is not a final star cap. Dungeon entries match the location prefab names, not the dungeon generator names. Existing `karma.yml` files are preserved; add a DeepNorth section manually to enable these encounters in an existing configuration.
+New `karma.yml` files include three DeepNorth encounters. Barka appears alone outdoors. ElakingMole brings one Elaking in `TheHole01`. In `MorkBorg`, JotunWitch leads JotunWarriorDualWield and JotunWarrior. Each encounter requires 40 Karma, consumes 30 and adds 2 levels. All three inherit the Enforcer modifier rules and grant two Silver Necklaces plus one trophy (`TrophyBarka`, `TrophyMole` or `TrophyJotunWarrior`, respectively). The level bonus is not a final star cap. Dungeon entries match the location prefab names, not the dungeon generator names. Existing `karma.yml` files keep their settings. Copy the DeepNorth entries you want from the default file.
 
 `3 - Karma` → `Karma System Mode` selects `KarmaLevelAndEnforcer` (default), `KarmaLevelOnly`, `EnforcerOnly`, or `Off`. EnforcerOnly still tracks Karma for encounters but does not add Karma levels to normal spawns. Off stops Karma processing without deleting stored values. Current Karma appears near the minimap, and Enforcer events use localized center-screen messages.
 
@@ -258,7 +381,7 @@ Dungeon Enforcer location matching covers the registered interior zone, includin
 
 ### Dungeon Diagnostics
 
-For troubleshooting, enable **8 - Diagnostics → Dungeon Enforcer Diagnostics** on the server or host (default **Off**, local and not synchronized). `[DungeonEnforcerDiag]` reports counts by reason every 30 seconds, with at most three short prefab/location and coordinate samples per reason. Counts describe candidate checks and outcomes, not spawn probabilities. Toggle changes, world reset and a successful `karma.yml` reload clear the observations. No report is emitted for an empty window.
+For troubleshooting, enable **7 - Diagnostics → Dungeon Enforcer Diagnostics** on the server or host (default **Off**, local and not synchronized). `[DungeonEnforcerDiag]` reports counts by reason every 30 seconds, with at most three short prefab/location and coordinate samples per reason. Counts describe candidate checks and outcomes, not spawn probabilities. Toggle changes, world reset and a successful `karma.yml` reload clear the observations. No report is emitted for an empty window.
 
 `UnloadedAnchorFallback` means the server used an existing spawner ZDO because dungeon geometry was not loaded locally; it does **not** confirm free space around that point. `FloorMissing`, `CapsuleBlocked`, `PathAndLineBlocked`, `InvalidDungeonZone` and `MinionPositionMissing` help distinguish placement failures. Dedicated-server client-assisted geometry validation is not implemented by this change: the existing anchor fallback, server authority, encounter costs and minion policy remain unchanged.
 
@@ -300,11 +423,19 @@ Find source textures in `textures.reference.txt`, or place your own PNG directly
 | `cm:reference texture` | Regenerate the texture list. |
 | `cm:reference levelvisual` | Generate the vanilla level visual reference. |
 | `cm:full creature` | Generate the full creature scaffold. |
-| `cm:spawn <prefab> [modifiers] [level]` | Spawn a test creature with up to four forced modifiers and an optional exact level. |
+| `cm:spawn <prefab> [modifiers] [level]` | Spawn a test creature with up to eight distinct forced modifiers and an optional exact level. |
 | `cm:karma` | Show the current outdoor or dungeon neighborhood Karma. |
 | `cm:karma <value>` | Set the current outdoor or dungeon neighborhood Karma to a non-negative value. |
 
 The spawn command supports prefab and comma-separated modifier completion. It is intended for testing and does not perform a normal level or modifier roll. `cm:spawn` and `cm:karma` are available to the local listen-server host and connected dedicated-server administrators; a dedicated-server console has no player position to target.
+
+### Test player afflictions
+
+Use the vanilla cheat command `addstatus CMS_Disorienting` to test reversed movement without a countdown. Adding a status this way also makes an existing timed copy indefinite. Combat hits alone still use the configured duration. Vanilla command permissions apply.
+
+Available names are `CMS_Disorienting`, `CMS_Exposed`, `CMS_Weakened`, `CMS_Withered`, `CMS_Crippling`, `CMS_Disruptive`, `CMS_AdrenalineDrain` and `CMS_Corrosive`. Console tests use the default ongoing effects. Adrenaline Drain reduces future gains without draining the current meter.
+
+Use `clearstatus` to remove **all** active status effects, including unrelated buffs. Test effects end when the game removes the status or destroys the player. They do not carry over to a new session.
 
 ## Compatibility
 
@@ -314,7 +445,17 @@ Do not combine CreatureManager with Creature Level & Loot Control, StarLevelSyst
 
 Compatible builds coordinate final health, level ownership, star loot, boss modifiers, and HUD layout. CreatureManager checks the relevant contracts rather than accepting one exact version; a rejected contract disables its affected integration with a warning.
 
-In Full mode, PoV's boss modifiers use the final CM star count and PoV's boss settings. Blood Challenge runes add their own stars, and automatic CM modifier rolls avoid selected overlapping PoV effects. The shared HUD places PoV icons before CM icons in rows of four. These settings do not silently disable CM's own modifiers.
+The local `1 - General` setting `Modifier HUD Icon Layout` applies immediately. On regular creatures, `FixedCategorySlots` (default) keeps the four CM category slots and `RightPacked` closes gaps. Five to eight CM modifiers wrap onto a second row. With compatible PoV, both modes use right-aligned rows of four combined modifiers.
+
+Both settings show one or two regular stars at size 16. From three through nine stars, smaller 11-unit stars fill rows of three from the left. At ten or more stars the badge shows a full-size star and the total. Regular modifier and PoV status icons use the same 17-unit columns with no horizontal gap. The layout extends 2.5 UI units past each end of the health bar.
+
+Boss bars, including Enforcers using a boss bar, use 28-unit stars, modifiers and PoV status icons. They show up to ten stars per row on the left and ten modifiers per row on the right. Each side wraps down independently. On narrower bars fewer icons fit on each row. Above 100 boss stars the badge shows the total. PoV statuses start below the right modifier rows. On regular creatures, 17-unit statuses start below both the stars and the modifiers.
+
+In Full mode, PoV's boss modifiers use the final CM star count and PoV's boss settings. Blood Challenge runes add their own stars, and automatic CM modifier rolls avoid selected overlapping PoV effects. The shared HUD places PoV icons before CM icons. These settings do not silently disable CM's own modifiers.
+
+With PoV's `Difficulty system` and `Creature rarity enabled` on, kill XP and PoV loot quantity use the larger modifier count automatically. A creature with two PoV and three CM modifiers earns credit for three. PoV controls the rate through `Reward per modifier` and retains its caps and difficulty adjustments. Zero-star creatures can qualify. CM adds no credit for creatures raised by Necromancer.
+
+PoV chooses the elemental essence first. If it finds no element, CM offers one family in order of priority — Fire, Frost, Lightning, Toxic Aura (poison), then Spirit. Setting `Reward per modifier` to zero removes the quantity and XP bonus while keeping essence eligibility.
 
 See [PoV interoperability](pov-compatibility.md) for boss budgets, rune handling, overlap exclusions, HUD behavior, limits, and verification. Existing saved bosses are not rerolled.
 

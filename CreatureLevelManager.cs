@@ -139,6 +139,13 @@ internal static class CreatureLevelManager
         return CreatureManagerPlugin.EnableLevelSystem?.Value == CreatureManagerPlugin.LevelSystemMode.ExceptLevel;
     }
 
+    internal static ZNetView? GetValidView(Character? character)
+    {
+        if (character == null) return null;
+        ZNetView? view = CharacterNetworkView(character);
+        return view != null && view.IsValid() ? view : null;
+    }
+
     // Phase two's health is an encounter counter: seven Aspect explosions exhaust it.
     // Use the network prefab identity at runtime, without allocating names or caching Unity objects.
     internal static bool IsFrozenKingPhaseTwo(Character? character)
@@ -1154,7 +1161,7 @@ internal static class CreatureLevelManager
         }
 
         zdo.Set(DesiredLevelKey, level);
-        zdo.Set(DesiredLevelSourceKey, "cm:spawn");
+        zdo.Set(DesiredLevelSourceKey, CreatureNecromancerSpawn.IsRaised(zdo) ? "necromancer" : "cm:spawn");
         zdo.Set(AppliedKey, true);
         SetManagedLevel(character, level);
         ReapplyLevelDependentRuntimeState(character, zdo);
@@ -1278,6 +1285,22 @@ internal static class CreatureLevelManager
         zdo.Set(DesiredLevelKey, level);
         zdo.Set(AppliedKey, true);
         ReapplyLevelDependentRuntimeState(character, zdo);
+    }
+
+    internal static bool AdoptTransformation(Character source, Character target)
+    {
+        // A replacement is a fresh owned creature. Record the external level before Start can
+        // roll it again, but leave the usual synchronized application/visual lifecycle intact.
+        if (!TryGetOwnedZdo(target, out ZDO zdo) || zdo.GetBool(ProcessingCompleteKey) ||
+            zdo.GetString(DesiredLevelSourceKey) == "transformation") return false;
+        zdo.Set(DesiredLevelKey, target.GetLevel());
+        zdo.Set(DesiredLevelSourceKey, "transformation");
+        zdo.Set(AppliedKey, true);
+        if (CreatureDomainManager.IsSynchronizedConfigurationReady()) ReapplyLevelDependentRuntimeState(target, zdo);
+        if (AllowsModifierEffects(source) && AllowsModifierEffects(target) &&
+            CreatureModifierManager.HasStoredModifiers(source))
+            CreatureModifierManager.InheritModifiers(source, target);
+        return true;
     }
 
     internal static void BeginExplicitExternalLevelContext(string reason, Character? source = null)
@@ -1584,6 +1607,8 @@ internal static class CreatureLevelManager
             return;
         }
 
+        // Growup replaces the network object but continues the same creature's lifetime.
+        CreatureNecromancer.InheritRaiseHistory(sourceZdo, targetZdo);
         float speedMultiplier = sourceZdo.GetFloat(SpeedMultiplierKey, 1f);
         if (targetZdo.GetFloat(SpeedMultiplierKey, 1f) != speedMultiplier)
         {
@@ -1857,6 +1882,14 @@ internal static class CreatureLevelManager
     {
         return source switch
         {
+            CreatureSpawnSourceKind.Raised => new SpawnPolicy(
+                rollLevel: false,
+                generalScope: LevelRuleScope.Full,
+                statScope: LevelRuleScope.Full,
+                allowStatDistanceScaling: true,
+                modifierMode: ModifierApplicationMode.Keep,
+                modifierScope: LevelRuleScope.Full,
+                allowModifierDistanceScaling: false),
             CreatureSpawnSourceKind.Command => new SpawnPolicy(
                 rollLevel: false,
                 generalScope: LevelRuleScope.BaselineOnly,
@@ -1984,6 +2017,10 @@ internal static class CreatureLevelManager
             CreatureManagerPlugin.ModifierLimit.Max1 => 1,
             CreatureManagerPlugin.ModifierLimit.Max2 => 2,
             CreatureManagerPlugin.ModifierLimit.Max3 => 3,
+            CreatureManagerPlugin.ModifierLimit.Max5 => 5,
+            CreatureManagerPlugin.ModifierLimit.Max6 => 6,
+            CreatureManagerPlugin.ModifierLimit.Max7 => 7,
+            CreatureManagerPlugin.ModifierLimit.Max8 => 8,
             _ => 4
         };
     }
@@ -2302,6 +2339,47 @@ internal static class CreatureLevelManager
         }
 
         return true;
+    }
+
+    // This is an authorization limit: resolve it from the server's current rules even if
+    // neither creature is loaded locally. The owner supplies no cap in the request or ZDO.
+    internal static int GetReflectionDamageCap(ZDO source, Character prefab)
+    {
+        Vector3 origin = source.GetVec3(ZDOVars.s_spawnPoint, source.GetPosition());
+        bool enforcer = CreatureKarmaManager.IsEnforcerZdo(source);
+        var context = new LevelRuleContext(GetPrefabName(prefab.gameObject), GetBiome(origin),
+            GetHorizontalDistance(origin), prefab.IsBoss(), enforcer);
+        var scope = GetSpawnPolicy(CreatureManagerSpawnLifecycle.GetSpawnSource(source)).ModifierScope;
+        return SelectReflectionDamageCap(context, scope, enforcer && CreatureKarmaManager.IsKarmaSystemEnabled());
+    }
+
+    private static int SelectReflectionDamageCap(LevelRuleContext context, LevelRuleScope scope, bool useEnforcerRules)
+    {
+        lock (Sync)
+        {
+            int? leaderCap = useEnforcerRules
+                ? FindReflectionDamageCap(EnforcerModifierRules, context, LevelRuleScope.Full) : null;
+            return leaderCap ?? FindReflectionDamageCap(ActiveDefinitions, context, scope)
+                ?? CreatureModifierManager.ReflectionDefaultDamageCap;
+        }
+    }
+
+    private static int? FindReflectionDamageCap(LevelDefinition[] rules, LevelRuleContext context, LevelRuleScope scope)
+    {
+        int? cap = null;
+        LevelRuleCandidate best = default;
+        for (int i = 0; i < rules.Length; i++)
+        {
+            LevelDefinition rule = rules[i];
+            int? value = rule.Modifiers?.TryGetValue("reflection", out var reflection) == true
+                ? reflection.ReflectionDamageCap : null;
+            if (!value.HasValue && !rule.ModifiersCleared) continue;
+            if (!TryMatchRule(rule, context, i, scope, out var candidate) ||
+                (cap.HasValue && candidate.CompareTo(best) <= 0)) continue;
+            best = candidate;
+            cap = value ?? CreatureModifierManager.ReflectionDefaultDamageCap;
+        }
+        return cap;
     }
 
     private static Dictionary<string, ModifierDefinition> GetEffectiveModifierDefinitions(LevelRuleSearch search)
