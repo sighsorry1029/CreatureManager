@@ -86,44 +86,94 @@ internal static class CreatureSignalFx
         return ps;
     }
 
-    internal static GameObject? CreateAura(Vector3 position, float radius)
+    internal sealed class Aura
     {
-        if (auraFailed) return null;
-        var root = Root("CM Toxic Aura", position);
-        root.transform.localScale = new Vector3(radius, 1f, radius);
-        try
+        internal readonly GameObject Root;
+        private readonly ParticleSystem mist, bubbles, spores;
+        private Vector3 lastExtents;
+
+        internal Aura(GameObject root, Vector3 extents)
         {
-            // Scale emission origins only. Boss-sized clouds retain the same low height and bubble size.
-            var fog = Cloud(root, Sprite.Mist, 19, 1.65f, 11f, .91f, 1f, 2.55f,
-                new Color(.48f, .72f, .08f, .38f), .32f);
-            var edge = Cloud(root, Sprite.Mist, 20, 1.2f, 16f, 1f, .085f, 1.02f,
-                new Color(.66f, .91f, .09f, .51f), .14f);
-            // Lay the soft base on the floor, and lift the upright rim tufts so their
-            // billboard centres do not intersect the ground when viewed from above.
-            fog.GetComponent<ParticleSystemRenderer>().renderMode = ParticleSystemRenderMode.HorizontalBillboard;
-            edge.GetComponent<ParticleSystemRenderer>().pivot = new Vector3(0f, .29f, 0f);
-            var bubbles = Cloud(root, Sprite.Bubble, 16, .88f, 17f, 1f, .075f, .21f,
-                new Color(.86f, 1f, .19f, .94f), .68f);
+            Root = root;
+            mist = Emitter(Sprite.Mist, 21, 1.75f, 11.5f);
+            bubbles = Emitter(Sprite.Bubble, 10, 1.2f, 7.5f);
+            spores = Emitter(Sprite.Spore, 15, 1.7f, 8f);
+            Fit(extents);
+
+            var fog = mist.main;
+            fog.startColor = new ParticleSystem.MinMaxGradient(
+                new Color(.19f, .58f, .25f, .35f), new Color(.63f, .92f, .21f, .46f));
+            var growth = mist.sizeOverLifetime;
+            growth.enabled = true;
+            growth.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.EaseInOut(0f, .76f, 1f, 1.65f));
+
+            var foam = bubbles.main;
+            foam.startColor = new Color(.86f, 1f, .35f, .92f);
             var pop = bubbles.sizeOverLifetime;
             pop.enabled = true;
             pop.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, .23f),
                 new Keyframe(.66f, 1f), new Keyframe(.86f, 1.14f), new Keyframe(1f, 0f)));
-            foreach (var ps in new[] { fog, edge, bubbles })
+
+            var flecks = spores.main;
+            flecks.startColor = new ParticleSystem.MinMaxGradient(
+                new Color(.58f, .95f, .28f), new Color(.98f, 1f, .39f));
+            var spin = spores.rotationOverLifetime;
+            spin.enabled = true;
+            spin.z = new ParticleSystem.MinMaxCurve(-2.5f, 2.5f);
+            mist.Play(false);
+            bubbles.Play(false);
+            spores.Play(false);
+
+            ParticleSystem Emitter(Sprite sprite, int cap, float life, float rate)
             {
+                var ps = Layer(root, sprite, cap, life, rate);
                 var main = ps.main;
-                main.scalingMode = ParticleSystemScalingMode.Shape;
+                main.duration = 1.8f;
                 main.prewarm = true;
-                main.duration = 1.7f;
-                if (ps != fog)
-                {
-                    // Separate successive rim particles by a golden turn, avoiding empty sectors.
-                    var shape = ps.shape;
-                    shape.arcMode = ParticleSystemShapeMultiModeValue.Loop;
-                    shape.arcSpeed = ps.emission.rateOverTime.constant * .618034f;
-                }
-                ps.Play(false);
+                main.startRotation = new ParticleSystem.MinMaxCurve(-Mathf.PI, Mathf.PI);
+                var shape = ps.shape;
+                shape.enabled = true;
+                shape.shapeType = ParticleSystemShapeType.Sphere;
+                shape.radius = 1f;
+                shape.radiusThickness = .22f;
+                return ps;
             }
-            return root;
+        }
+
+        // The root follows the collider center at unit scale. Size emitters in world metres,
+        // independently of both the damage radius and the creature's transform hierarchy.
+        internal void Fit(Vector3 extents)
+        {
+            if (lastExtents == extents) return;
+            lastExtents = extents;
+            float size = Mathf.Clamp((Mathf.Max(extents.x, extents.z) + extents.y) * .66f, .38f, 3.2f);
+            Place(mist, -.44f, 1.36f, .82f, 1.28f, .98f, .16f);
+            Place(bubbles, -.22f, 1.39f, .04f, .09f, .73f, .09f);
+            Place(spores, .04f, 1.45f, .24f, .42f, .92f, .23f);
+
+            void Place(ParticleSystem ps, float offset, float width, float min, float max, float rise, float drift)
+            {
+                ps.transform.localPosition = Vector3.up * (extents.y * offset);
+                var main = ps.main;
+                main.startSize = new ParticleSystem.MinMaxCurve(min * size, max * size);
+                var shape = ps.shape;
+                shape.scale = new Vector3(extents.x * width, extents.y * .36f, extents.z * width);
+                var lift = ps.velocityOverLifetime;
+                lift.enabled = true;
+                lift.space = ParticleSystemSimulationSpace.Local;
+                lift.x = lift.z = new ParticleSystem.MinMaxCurve(-drift * size, drift * size);
+                lift.y = new ParticleSystem.MinMaxCurve(rise * extents.y * .8f, rise * extents.y * 1.22f);
+            }
+        }
+    }
+
+    internal static Aura? CreateAura(Bounds body)
+    {
+        if (auraFailed) return null;
+        var root = Root("CM Toxic Aura", body.center);
+        try
+        {
+            return new Aura(root, body.extents);
         }
         catch (Exception e)
         {

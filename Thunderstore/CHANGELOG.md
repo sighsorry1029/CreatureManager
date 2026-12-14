@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.1
+
+- **Toxic Aura** now surrounds the creature with drifting green mist, small bubbles and glowing spores. The particles follow its body and scale with its size. The ground ring is gone.
+- **Poison reaches beyond the visible mist.** The range remains the creature’s body radius plus 3 metres. Damage, the one-second interval and blocking by walls and floors are unchanged.
+
+Update the server and all clients together. No configuration changes are needed when upgrading from 1.4.0.
+
 ## 1.4.0
 
 ### Before you play

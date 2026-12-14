@@ -21,7 +21,7 @@ namespace CreatureManager;
 public class CreatureManagerPlugin : BaseUnityPlugin
 {
     internal const string ModName = "CreatureManager";
-    internal const string ModVersion = "1.4.0";
+    internal const string ModVersion = "1.4.1";
     internal const string Author = "sighsorry";
     private const string LootSection = "5 - Loot";
     private const string AiSection = "6 - AI";

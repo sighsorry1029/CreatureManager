@@ -15,7 +15,7 @@ internal sealed class CreatureToxicAura : MonoBehaviour
     private static int SolidMask;
     private Character? character;
     private CapsuleCollider? body;
-    private GameObject? effect;
+    private CreatureSignalFx.Aura? effect;
     private int id;
     private float nextCheck;
 
@@ -60,27 +60,35 @@ internal sealed class CreatureToxicAura : MonoBehaviour
 
     private void LateUpdate()
     {
-        if (Time.time >= nextCheck)
+        if (Time.time < nextCheck)
         {
-            nextCheck = Time.time + VisualCheckInterval;
-            Player? player = Player.m_localPlayer;
-            if (character == null || !character.isActiveAndEnabled || body == null || !body.enabled || body.isTrigger ||
-                player == null || (player.transform.position - character.transform.position).sqrMagnitude > 10000f ||
-                !CreatureModifierManager.TryGetToxicAuraPower(character, out _) ||
-                !TryGetRadius(body.bounds, out float radius))
-            {
-                ClearEffect();
-                return;
-            }
-
-            if (effect == null) effect = CreatureSignalFx.CreateAura(Foot(body.bounds), radius);
-            else effect.transform.localScale = new Vector3(radius, 1f, radius);
+            if (effect?.Root != null && body != null) effect.Root.transform.position = body.bounds.center;
+            return;
         }
 
-        if (effect != null && body != null) effect.transform.position = Foot(body.bounds);
-    }
+        nextCheck = Time.time + VisualCheckInterval;
+        Player? player = Player.m_localPlayer;
+        if (character == null || !character.isActiveAndEnabled || body == null || !body.enabled || body.isTrigger ||
+            player == null || (player.transform.position - character.transform.position).sqrMagnitude > 10000f ||
+            !CreatureModifierManager.TryGetToxicAuraPower(character, out _))
+        {
+            ClearEffect();
+            return;
+        }
 
-    private static Vector3 Foot(Bounds bounds) => new(bounds.center.x, bounds.min.y + .1f, bounds.center.z);
+        Bounds bounds = body.bounds;
+        if (!TryGetRadius(bounds, out _))
+        {
+            ClearEffect();
+            return;
+        }
+        if (effect?.Root == null) effect = CreatureSignalFx.CreateAura(bounds);
+        else
+        {
+            effect.Root.transform.position = bounds.center;
+            effect.Fit(bounds.extents);
+        }
+    }
 
     private void OnDisable() => ClearEffect();
 
@@ -93,12 +101,12 @@ internal sealed class CreatureToxicAura : MonoBehaviour
 
     private void ClearEffect()
     {
-        if (effect != null)
+        if (effect?.Root != null)
         {
-            effect.SetActive(false);
-            Destroy(effect);
-            effect = null;
+            effect.Root.SetActive(false);
+            Destroy(effect.Root);
         }
+        effect = null;
     }
 
     internal static bool TryGetRadius(Bounds bounds, out float radius)

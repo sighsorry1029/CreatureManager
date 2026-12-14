@@ -8,7 +8,7 @@ namespace CreatureManager;
 // These are client-only emitters. Only textures are borrowed from vanilla, never a prefab or a status.
 internal sealed class CreatureAfflictionVisual : MonoBehaviour
 {
-    internal enum SpriteKind { Smoke, Flare, Spark, Flake, Drop, Ward, Bubble, Star, Mist }
+    internal enum SpriteKind { Smoke, Flare, Spark, Flake, Drop, Ward, Bubble, Star, Mist, Spore }
     private static readonly Dictionary<SpriteKind, Material> Materials = new();
     private static readonly List<Texture2D> OwnedTextures = new();
     private static readonly List<CreatureAfflictionVisual> Live = new();
@@ -466,6 +466,9 @@ internal sealed class CreatureAfflictionVisual : MonoBehaviour
             {
                 SpriteKind.Mist => (1f - r) * (1f - r) *
                     (.86f + .14f * Mathf.Sin(x * 11f + .8f * Mathf.Sin(7f * y)) * Mathf.Cos(y * 9f - x * 4f)),
+                // A sharp flake and soft halo share one billboard.
+                SpriteKind.Spore => Mathf.Max(.32f * (1f - r) * (1f - r),
+                    (.23f - Mathf.Abs(x + .17f * y) * 1.55f - Mathf.Abs(y)) * 22f),
                 SpriteKind.Bubble => x < -.1f && y > .32f && r > .36f && r < .66f
                     ? 1f : r > .64f && r < .84f ? .75f : r < .84f ? .09f : 0f,
                 SpriteKind.Star => Mathf.Max(0f, Mathf.Min(.84f - Mathf.Abs(x), .94f - Mathf.Abs(y))) *
