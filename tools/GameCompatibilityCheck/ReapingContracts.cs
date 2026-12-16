@@ -48,6 +48,7 @@ internal static class ReapingContracts
         try
         {
             CheckVictims();
+            CheckHealRatio();
             CheckNearbyDeaths();
             CheckPlayerDeaths();
             CheckDeathSynchronization();
@@ -103,6 +104,17 @@ internal static class ReapingContracts
         Require(Eligible(player), "server accepts player victims");
         Loaded.Remove(player.Zdo.m_uid); Prefabs[player.Zdo.GetPrefab()] = player.Character;
         Require(Eligible(player), "remote player is recognized by its Character prefab");
+    }
+
+    private static void CheckHealRatio()
+    {
+        Reset();
+        Actor reaper = Reaper(Vector3.zero);
+        ZDOExtraData.Set(reaper.Zdo.m_uid, "CreatureManager_ReapingPower".GetStableHashCode(), 3f);
+        object[] args = { reaper.Character, null! };
+        Require((bool)Call("TryGetReapingSettings", args)! &&
+                (float)args[1].GetType().GetProperty("HealPerKill", All)!.GetValue(args[1])! == 3f,
+            "a grown reaper can heal more than its original max HP");
     }
 
     private static void CheckNearbyDeaths()

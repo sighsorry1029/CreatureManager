@@ -10,6 +10,7 @@ public static class CreatureCombatApi
 {
     private static readonly Predicates Attacks = new();
     private static readonly Predicates ProjectileSources = new();
+    private static readonly Predicates PhysicalAttackSources = new();
     private static bool ready;
 
     // Registrations can precede our Awake and survive a world change. Never retain a creature here.
@@ -17,6 +18,9 @@ public static class CreatureCombatApi
     public static void UnregisterCustomAttackState(Func<Character, bool> probe) => Attacks.Remove(probe);
     public static void RegisterCustomProjectileSource(Func<Character, bool> probe) => ProjectileSources.Add(probe);
     public static void UnregisterCustomProjectileSource(Func<Character, bool> probe) => ProjectileSources.Remove(probe);
+    // An available scripted blunt, slash or pierce attack, including while the actor is idle.
+    public static void RegisterCustomPhysicalAttackSource(Func<Character, bool> probe) => PhysicalAttackSources.Add(probe);
+    public static void UnregisterCustomPhysicalAttackSource(Func<Character, bool> probe) => PhysicalAttackSources.Remove(probe);
 
     internal static void Start() => ready = true;
     internal static void Stop()
@@ -24,10 +28,12 @@ public static class CreatureCombatApi
         ready = false;
         Attacks.Clear();
         ProjectileSources.Clear();
+        PhysicalAttackSources.Clear();
     }
 
     internal static bool CustomAttackActive(Character actor) => ready && Attacks.Any(actor);
     internal static bool HasProjectileSource(Character actor) => ready && ProjectileSources.Any(actor);
+    internal static bool HasPhysicalAttackSource(Character actor) => ready && PhysicalAttackSources.Any(actor);
 
     public static bool ReplacesVanillaLevelDamage(Character actor) =>
         ready && CreatureLevelManager.ReplacesVanillaLevelDamage(actor);

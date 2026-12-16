@@ -92,6 +92,20 @@ Creature definitions can modify an existing prefab or clone one with `clonedFrom
 
 The supported surface is intentionally narrower than a full prefab database dump. It concentrates on fields useful for monsters and customizable NPCs while leaving drop-table editing, spawn tables, player prefabs, and large effect graphs to other domains or mods.
 
+### Fleeing when a creature cannot attack
+
+In [ai.yml](defaults/ai.yml), keep all seven values of `monsterAI.hurtFlee`. Start with the creature's entry in `ai.reference.yml` to preserve the other flee settings. Test changes on a newly spawned creature after reloading.
+
+```yaml
+- ai: Greydwarf
+  monsterAI:
+    hurtFlee: [true, 10, 5, false, 0.25, 20, true]
+```
+
+The first value enables this rule. With a target, this Greydwarf tries to flee if it has gone **more than 10 seconds without starting an attack** and took damage **less than 5 seconds ago**. The third value defines how recent the damage must be. It does not control how long the creature runs. Values 4–7 still control fleeing before alert, the low-health fraction, its separate recent-damage window in seconds, and fleeing in lava.
+
+Without an explicit or inherited `hurtFlee` setting, Valheim 1.0.32 uses 30 and 20 seconds for this check even if the prefab lists different values. The old template's `0, 0` pair or either timer below zero keeps both vanilla thresholds. A positive second value with a zero third value prevents this rule from triggering.
+
 ### Combat Target Switching
 
 The synchronized `6 - AI` settings add optional combat target switching, independently of levels and modifiers:
@@ -261,9 +275,9 @@ defiant: 5, 0.6
 blinding: 5, 4, 0.5, 3
 ```
 
-**Overwhelming** adds up to 40% outgoing damage (maximum bonus 0–1). **Defiant** reduces incoming damage by up to 60% (maximum reduction 0–0.9). Each scales continuously with the fraction of health missing before the hit. At half health these defaults give 20% more outgoing damage and 30% less incoming damage. Their multipliers stack with Enraged and Armored on the damage types those effects cover. Healing weakens the effects and their red embers or blue shards.
+**Overwhelming** adds up to 40% outgoing damage by default (maximum bonus 0–10). **Defiant** reduces incoming damage by up to 60% (maximum reduction 0–0.9). Each scales continuously with the fraction of health missing before the hit. At half health these defaults give 20% more outgoing damage and 30% less incoming damage. Their multipliers stack with Enraged and Armored on the damage types those effects cover. Healing weakens the effects and their red embers or blue shards.
 
-**Enraged** boosts the blunt, slash and pierce damage left after elemental conversion by 15% by default. A 100 blunt hit with default Fire and Enraged deals 57.5 blunt and 70 fire before defenses. CreatureManager checks the creature’s actual attacks and ammunition at spawn. Creatures with only elemental or tool damage skip Enraged. Custom projectiles with unknown damage can still qualify.
+**Enraged** boosts the blunt, slash and pierce damage left after elemental conversion by 15% by default. A 100 blunt hit with default Fire and Enraged deals 57.5 blunt and 70 fire before defenses. CreatureManager checks the creature’s attacks and ammunition at spawn. Mods can also [register physical attacks](custom-combat-api.md#custom-physical-attacks) such as unarmed kicks and bites. This registration adds eligibility for Enraged only. Pure elemental and tool damage receive no bonus. Registered custom projectiles with unknown damage can still qualify.
 
 **Armored** reduces incoming blunt, slash, pierce, chop and pickaxe damage by 30% by default. **Adaptive** remembers the strongest of fire, frost, lightning, poison and spirit in the first hit containing any of them, even if physical damage is higher. The first hit lands in full for that element. For the next 5 seconds, Adaptive reduces that element alone by 50% by default. Subsequent hits neither switch the element nor extend the timer.
 
@@ -362,11 +376,15 @@ The loader skips `modifiers` and `modifierDistanceScaling` in all active level f
 
 The first number, `chance` (0–100), controls [whether a creature gets the modifier](#how-modifier-rolls-work). Each inline comment lists the remaining fields in order. Stop after the last value you want to change. Omitted trailing values inherit from less specific rules or fall back to built-in defaults. An explicit `0` supplies a value subject to that field's limits. Empty interior slots such as `10, , 5` are invalid.
 
+The [default modifier.yml](defaults/modifier.yml) marks bonuses and ratios that accept 0–10. A bonus of `2` adds 200% of its base. Both Disruptive costs can use this range independently. Corrosive allows 0–10 for extra wear and 0–1 for periodic corrosion. The speed bonuses in `attackSpeed` and `swift` accept 0–2, so each can triple its respective speed. Trigger probabilities (`procChance`) stay within 0–1.
+
 For example, in `disorienting: 5, 0.5, 2`, the creature rolls with weight 5. Once it has Disorienting, each eligible damaging hit has a separate 50% chance (`procChance = 0.5`) to reverse movement for 2 seconds. Another successful hit refreshes the duration.
 
 ### Reflection
 
 The fourth value in `reflection: 5, 0.1, 0.5, 25` caps each activation at 25 damage. A creature that rolls Reflection has a 50% chance to return 10% of the health it actually loses to a melee hit. An 80 HP loss returns 8 damage and a 400 HP loss returns 25. Set the cap to `0` for unlimited damage, or omit it to inherit the next applicable cap. The fallback is 25.
+
+For example, `reflection: 5, 3, 0.5, 0` gives a 50% chance to reflect 300% of the actual melee HP loss. Losing 20 HP returns 60 damage on a successful roll.
 
 The server reads the cap when it approves the hit, so reloading `modifier.yml` also updates the cap for existing creatures. Biome rules use the creature's recorded spawn point when available and its synchronized position otherwise. The rolled reflection ratio and trigger chance stay with the creature.
 

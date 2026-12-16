@@ -32,7 +32,9 @@
 #     hunt: [true, true, 3]                 # enableHuntPlayer, attackPlayerObjects, privateAreaTriggerThreshold.
 #     chase: [0, 999, 200, 2]              # interceptTimeMin, interceptTimeMax, maxChaseDistance, minAttackInterval.
 #     circle: [5, 2, 6]                    # circleTargetInterval, circleTargetDuration, circleTargetDistance.
-#     hurtFlee: [false, 0, 0, false, 0, 0, false] # fleeIfHurtWhenTargetCantBeReached, fleeUnreachableSinceAttacking, fleeUnreachableSinceHurt, fleeIfNotAlerted, fleeIfLowHealth, fleeTimeSinceHurt, fleeInLava.
+#     hurtFlee: [false, 30, 20, false, 0, 0, false] # fleeIfHurtWhenTargetCantBeReached, fleeUnreachableSinceAttacking, fleeUnreachableSinceHurt, fleeIfNotAlerted, fleeIfLowHealth, fleeTimeSinceHurt, fleeInLava.
+#     # With a target and the first flag enabled, flee if seconds since attacking > the second value and seconds since hurt < the third.
+#     # The pair 0, 0 or a negative timer keeps the vanilla 30, 20 seconds. A positive second value with a zero third value prevents this flee condition.
 #     charge: [false, false]                # circulateWhileCharging, circulateWhileChargingFlying.
 #     sleep: [false, 20, true, 50, 0, 0, 999] # sleeping, wakeupRange, noiseWakeup, maxNoiseWakeupRange, wakeUpDelayMin, wakeUpDelayMax, fallAsleepDistance.
 #     avoidLand: false

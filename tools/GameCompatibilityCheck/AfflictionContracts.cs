@@ -638,6 +638,11 @@ internal static class AfflictionContracts
         Require(Cost("CheckStamina", 20f) == 30f && Cost("SpendStamina", 20f) == 30f &&
                 Cost("CheckEitr", 20f) == 40f && Cost("SpendEitr", 20f) == 40f, "cost checks match charges");
         Require(Cost("CheckStamina", 0f) == 0f && Cost("SpendEitr", -5f) == -5f, "empty checks and refunds");
+        manager.GetMethod("WritePlayerDebuff", Static)!.Invoke(null, new object[] {
+            zdo, "CreatureManager_PlayerDisruptivePower", "CreatureManager_PlayerDisruptiveUntil", 2f, 20f,
+            "CreatureManager_PlayerDisruptiveEitrPower", 3f });
+        Require(Cost("CheckStamina", 20f) == 60f && Cost("SpendStamina", 20f) == 60f &&
+                Cost("CheckEitr", 20f) == 80f && Cost("SpendEitr", 20f) == 80f, "independent costs above 100% survive player sync");
         zdo.Set("CreatureManager_PlayerDisruptivePower", 0f);
         zdo.Set("CreatureManager_PlayerDisruptiveEitrPower", 0.5f);
         Require(Cost("SpendStamina", 20f) == 20f && Cost("SpendEitr", 20f) == 30f, "explicit zero and existing Eitr values");

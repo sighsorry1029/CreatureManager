@@ -37,6 +37,7 @@ internal static class ManagedContracts
         CheckSnapshot(modifiers);
         CheckLevelPersistence(plugin);
         CheckAiBooleanAliases(plugin);
+        CheckPowerLimits(modifiers);
         CheckReflectionDamageCap(modifiers);
         CheckElementalConversion(modifiers);
         CheckDamageChannels(modifiers);
@@ -99,6 +100,35 @@ internal static class ManagedContracts
     private static void RememberInt(ZDO zdo, string key, int value) => ZDOExtraData.Set(zdo.m_uid, key.GetStableHashCode(), value);
     private static void RememberFloat(ZDO zdo, string key, float value) => ZDOExtraData.Set(zdo.m_uid, key.GetStableHashCode(), value);
     private static float WorldZeroTotal(HitData hit) => hit.m_damage.GetTotalDamage();
+
+    private static void CheckPowerLimits(Type modifiers)
+    {
+        var resolve = (Func<string, float?, float>)modifiers.GetMethod("ResolveModifierPower", Static)!
+            .CreateDelegate(typeof(Func<string, float?, float>));
+        foreach (string key in new[] { "enraged", "overwhelming", "fire", "frost", "lightning", "spirit",
+                     "staggering", "reflection", "exposed", "disruptive", "corrosive", "vampiric", "reaping" })
+            Require(resolve(key, -1f) == 0f && resolve(key, 3f) == 3f && resolve(key, 11f) == 10f, key + " bonus bounds");
+        foreach (string key in new[] { "armorPiercing", "armored", "vortex", "homing", "weakened", "toxicAura" })
+            Require(resolve(key, 3f) == 1f, key + " retains its unit limit");
+
+        Type stateType = modifiers.GetNestedType("ModifierHotPathState", BindingFlags.NonPublic)!;
+        object state = Activator.CreateInstance(stateType, true)!;
+        var data = (ZDO)FormatterServices.GetUninitializedObject(typeof(ZDO));
+        data.m_uid = new ZDOID(987654321L, 425u);
+        long mask = Convert.ToInt64(Enum.Parse(modifiers.GetNestedType("ModifierMask", BindingFlags.NonPublic)!, "Swift,AttackSpeed"));
+        ZDOExtraData.Set(data.m_uid, "CreatureManager_ModifierMask64".GetStableHashCode(), mask);
+        foreach (float bonus in new[] { 2f, 1.5f, 10f, 0f })
+        {
+            RememberFloat(data, "CreatureManager_SwiftPower", resolve("swift", bonus));
+            RememberFloat(data, "CreatureManager_AttackSpeedPower", resolve("attackSpeed", bonus));
+            modifiers.GetMethod("UpdateModifierHotPathState", Static)!.Invoke(null, new[] { state, data, 0f });
+            float expected = bonus >= 2f ? 3f : 1f + bonus;
+            Require((float)stateType.GetField("SwiftFactor", Instance)!.GetValue(state)! == expected &&
+                    (float)stateType.GetField("AttackSpeedFactor", Instance)!.GetValue(state)! == expected,
+                "speed cache refresh respects the 3x limit");
+        }
+        System.Console.WriteLine("Modifier power limits and attack/movement speed cache passed.");
+    }
 
     private static void CheckDamageChannels(Type modifiers)
     {

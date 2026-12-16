@@ -153,6 +153,7 @@
         <Compile Include="CreatureDefinitions.cs"/>
         <Compile Include="CreatureDomainManager.cs"/>
         <Compile Include="CreatureFactionManager.cs"/>
+        <Compile Include="CreatureFleeTiming.cs"/>
         <Compile Include="CreatureHarmonyPatches.cs"/>
         <Compile Include="CreatureEpicMmoHud.cs"/>
         <Compile Include="CreaturePovCompatibility.cs"/>

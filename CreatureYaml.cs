@@ -1351,7 +1351,8 @@ internal static class CreatureYaml
         if (definition.MaxRange.HasValue) definition.MaxRange = UnityEngine.Mathf.Max(0f, definition.MaxRange.Value);
         if (definition.ProcChance.HasValue) definition.ProcChance = UnityEngine.Mathf.Clamp01(definition.ProcChance.Value);
         if (definition.Duration.HasValue) definition.Duration = UnityEngine.Mathf.Max(0.1f, definition.Duration.Value);
-        if (definition.SecondaryPower.HasValue) definition.SecondaryPower = UnityEngine.Mathf.Clamp01(definition.SecondaryPower.Value);
+        if (definition.SecondaryPower.HasValue)
+            definition.SecondaryPower = UnityEngine.Mathf.Clamp(definition.SecondaryPower.Value, 0f, CreatureModifierCatalog.SecondaryPowerLimit(modifier));
         if (definition.Radius.HasValue) definition.Radius = UnityEngine.Mathf.Max(0f, definition.Radius.Value);
         if (definition.MaxKarmaGain.HasValue) definition.MaxKarmaGain = UnityEngine.Mathf.Max(0f, definition.MaxKarmaGain.Value);
         if (definition.FleeHealthRatio.HasValue) definition.FleeHealthRatio = UnityEngine.Mathf.Clamp01(definition.FleeHealthRatio.Value);
@@ -1375,6 +1376,7 @@ internal static class CreatureYaml
                 $"{modifierPath} chance must be from 0 to 100 and will be clamped at runtime.");
         }
 
+        float powerLimit = CreatureModifierCatalog.PowerLimit(modifier);
         if (definition.Power.HasValue &&
             !modifier.Equals("blinding", StringComparison.OrdinalIgnoreCase) &&
             !modifier.Equals("soulbound", StringComparison.OrdinalIgnoreCase) &&
@@ -1382,13 +1384,13 @@ internal static class CreatureYaml
             !modifier.Equals("necromancer", StringComparison.OrdinalIgnoreCase) &&
             !modifier.Equals("juggernaut", StringComparison.OrdinalIgnoreCase) &&
             !modifier.Equals("chameleon", StringComparison.OrdinalIgnoreCase) &&
-            definition.Power.Value is < 0f or > 1f)
+            (definition.Power.Value < 0f || definition.Power.Value > powerLimit))
         {
             string valueName = modifier.Equals("undodgeable", StringComparison.OrdinalIgnoreCase)
                 ? "damageReduction"
                 : "power";
             CreatureManagerPlugin.Log.LogWarning(
-                $"{modifierPath} {valueName} must be from 0 to 1 and will be clamped at runtime.");
+                $"{modifierPath} {valueName} must be from 0 to {powerLimit} and will be clamped at runtime.");
         }
 
         if (modifier.Equals("chameleon", StringComparison.OrdinalIgnoreCase) && definition.Power.HasValue)
@@ -1414,10 +1416,11 @@ internal static class CreatureYaml
                 $"{juggernautPath} minimumPushForce must be 0 or greater and will be clamped at runtime.");
         }
 
-        if (definition.SecondaryPower.HasValue && definition.SecondaryPower.Value is < 0f or > 1f)
+        float secondaryLimit = CreatureModifierCatalog.SecondaryPowerLimit(modifier);
+        if (definition.SecondaryPower is float secondary && (secondary < 0f || secondary > secondaryLimit))
         {
             CreatureManagerPlugin.Log.LogWarning(
-                $"{modifierPath} secondary power must be from 0 to 1 and will be clamped at runtime.");
+                $"{modifierPath} secondary power must be from 0 to {secondaryLimit} and will be clamped at runtime.");
         }
 
         if (definition.ProcChance.HasValue && definition.ProcChance.Value is < 0f or > 1f)
@@ -1554,13 +1557,13 @@ internal static class CreatureYaml
         if (modifier.Equals("homing", StringComparison.OrdinalIgnoreCase) && definition.Power is < 0f or > 1f)
             return Invalid(path, "Homing expects chance%, strongHomingChance (0-1).");
         if (modifier.Equals("corrosive", StringComparison.OrdinalIgnoreCase) &&
-            (definition.Power is < 0f or > 1f || definition.SecondaryPower is < 0f or > 1f ||
+            (definition.Power is < 0f or > CreatureModifierCatalog.MaxBonus || definition.SecondaryPower is < 0f or > 1f ||
              definition.Duration is < 0.1f))
-            return Invalid(path, "Corrosive expects chance%, durabilityLossBonus (0-1), corrosionPerSecond (0-1), procChance (0-1), duration (at least 0.1 s).");
+            return Invalid(path, $"Corrosive expects chance%, durabilityLossBonus (0-{CreatureModifierCatalog.MaxBonus}), corrosionPerSecond (0-1), procChance (0-1), duration (at least 0.1 s).");
         if (modifier.Equals("defiant", StringComparison.OrdinalIgnoreCase) && definition.Power is < 0f or > 0.9f)
             return Invalid(path, "Defiant maximum damage reduction must be between 0 and 0.9.");
-        if (modifier.Equals("overwhelming", StringComparison.OrdinalIgnoreCase) && definition.Power is < 0f or > 1f)
-            return Invalid(path, "Overwhelming maximum damage bonus must be between 0 and 1.");
+        if (modifier.Equals("overwhelming", StringComparison.OrdinalIgnoreCase) && definition.Power is < 0f or > CreatureModifierCatalog.MaxBonus)
+            return Invalid(path, $"Overwhelming maximum damage bonus must be between 0 and {CreatureModifierCatalog.MaxBonus}.");
         if (modifier.Equals("blinding", StringComparison.OrdinalIgnoreCase) &&
             (definition.Power is < 1f or > 64f || definition.Duration is < 0.1f))
             return Invalid(path, "Blinding requires visibility of 1-64 m, a procChance of 0-1 and duration of at least 0.1 s.");

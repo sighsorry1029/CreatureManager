@@ -377,6 +377,7 @@ internal static class CreatureDomainManager
     internal static void NotifyGameDataUnavailable()
     {
         CreaturePrefabBaseline.RestoreAllAndClear();
+        CreatureFleeTiming.Reset();
         DisposeTextureOverrides();
         ClearActiveDefinitionSideState();
         InheritedAppearanceByClone.Clear();
@@ -2671,6 +2672,7 @@ internal static class CreatureDomainManager
         target.m_fleeIfHurtWhenTargetCantBeReached = source.m_fleeIfHurtWhenTargetCantBeReached;
         target.m_fleeUnreachableSinceAttacking = source.m_fleeUnreachableSinceAttacking;
         target.m_fleeUnreachableSinceHurt = source.m_fleeUnreachableSinceHurt;
+        CreatureFleeTiming.Copy(source, target);
         target.m_fleeIfNotAlerted = source.m_fleeIfNotAlerted;
         target.m_fleeIfLowHealth = source.m_fleeIfLowHealth;
         target.m_fleeTimeSinceHurt = source.m_fleeTimeSinceHurt;
@@ -2932,8 +2934,13 @@ internal static class CreatureDomainManager
         if (TryGetStringTuple(definition.HurtFlee, 7, prefab.name, "monster.hurtFlee", out string[] hurtFlee))
         {
             if (TryParseBool(hurtFlee[0], prefab.name, "monster.hurtFlee fleeIfHurtWhenTargetCantBeReached", out bool fleeIfHurt)) ai.m_fleeIfHurtWhenTargetCantBeReached = fleeIfHurt;
-            if (TryParseFloat(hurtFlee[1], prefab.name, "monster.hurtFlee fleeUnreachableSinceAttacking", out float sinceAttacking)) ai.m_fleeUnreachableSinceAttacking = sinceAttacking;
-            if (TryParseFloat(hurtFlee[2], prefab.name, "monster.hurtFlee fleeUnreachableSinceHurt", out float sinceHurt)) ai.m_fleeUnreachableSinceHurt = sinceHurt;
+            if (TryParseFloat(hurtFlee[1], prefab.name, "monster.hurtFlee fleeUnreachableSinceAttacking", out float sinceAttacking) &&
+                TryParseFloat(hurtFlee[2], prefab.name, "monster.hurtFlee fleeUnreachableSinceHurt", out float sinceHurt))
+            {
+                ai.m_fleeUnreachableSinceAttacking = sinceAttacking;
+                ai.m_fleeUnreachableSinceHurt = sinceHurt;
+                CreatureFleeTiming.Configure(ai, sinceAttacking, sinceHurt);
+            }
             if (TryParseBool(hurtFlee[3], prefab.name, "monster.hurtFlee fleeIfNotAlerted", out bool fleeIfNotAlerted)) ai.m_fleeIfNotAlerted = fleeIfNotAlerted;
             if (TryParseFloat(hurtFlee[4], prefab.name, "monster.hurtFlee fleeIfLowHealth", out float lowHealth)) ai.m_fleeIfLowHealth = lowHealth;
             if (TryParseFloat(hurtFlee[5], prefab.name, "monster.hurtFlee fleeTimeSinceHurt", out float timeSinceHurt)) ai.m_fleeTimeSinceHurt = timeSinceHurt;
@@ -5363,6 +5370,8 @@ internal static class CreatureDomainManager
         builder.AppendLine("#");
         builder.AppendLine("# Tuple format");
         builder.AppendLine("# The first value (chance, 0-100) controls selection. Omit trailing values to inherit them.");
+        builder.AppendLine("# Bonus and ratio fields marked 0-10 accept up to 1000%. A bonus of 2 adds 200% (3x total).");
+        builder.AppendLine("# attackSpeed and swift accept bonuses of 0-2 (up to 3x speed). All procChance values stay within 0-1.");
         builder.AppendLine("# On-hit Afflictions end with procChance (0-1 per damaging hit) and duration in seconds. Success refreshes the timer.");
         builder.AppendLine();
         builder.AppendLine("Global:");
@@ -5408,46 +5417,46 @@ internal static class CreatureDomainManager
 
         AppendIndented(builder, 1, "modifiers:");
         AppendIndented(builder, 2, "# Offense");
-        Entry($"enraged: {chance}, 0.15", "chance, damageBonus (blunt, slash and pierce after conversion)");
-        Entry($"overwhelming: {chance}, 0.4", "chance, maxDamageBonus at low health (0-1)");
+        Entry($"enraged: {chance}, 0.15", "chance, damageBonus (0-10, blunt, slash and pierce after conversion)");
+        Entry($"overwhelming: {chance}, 0.4", "chance, maxDamageBonus (0-10, scales with missing health)");
         AppendIndented(builder, 2, "# Fire, Frost and Lightning share converted damage. Bonuses count poison and spirit at half value.");
-        Entry($"fire: {chance}, 0.2", "chance, addedFireDamage (0.2 = 20% bonus before resistance)");
-        Entry($"frost: {chance}, 0.1", "chance, addedFrostDamage");
-        Entry($"lightning: {chance}, 0.1", "chance, addedLightningDamage");
-        Entry($"spirit: {chance}, 0.05", "chance, addedSpiritDamage over time");
+        Entry($"fire: {chance}, 0.2", "chance, addedFireDamage (0-10, 0.2 = 20% bonus before resistance)");
+        Entry($"frost: {chance}, 0.1", "chance, addedFrostDamage (0-10)");
+        Entry($"lightning: {chance}, 0.1", "chance, addedLightningDamage (0-10)");
+        Entry($"spirit: {chance}, 0.05", "chance, addedSpiritDamage (0-10, over time)");
         Entry($"armorPiercing: {chance}, 0.3", "chance, fraction of player body armor ignored");
-        Entry($"staggering: {chance}, 0.6", "chance, staggerBonus");
+        Entry($"staggering: {chance}, 0.6", "chance, staggerBonus (0-10)");
         Entry($"undodgeable: {chance}, 0.25", "chance, damageReduction");
-        Entry($"attackSpeed: {chance}, 0.3", "chance, attackSpeedBonus");
+        Entry($"attackSpeed: {chance}, 0.3", "chance, attackSpeedBonus (0-2)");
         AppendIndented(builder, 2, "# Defense");
         Entry($"armored: {chance}, 0.3", "chance, damageReduction (blunt, slash, pierce, chop and pickaxe)");
         Entry($"defiant: {chance}, 0.6", "chance, maxDamageReduction at low health (0-0.9)");
         Entry($"deathward: {chance}, 0.2, 10, 3", "chance, restoredHealthRatio, cooldownSeconds, maxActivations");
         Entry($"regenerating: {chance}, {regenerationPerSecond}, 20", "chance, maxHealthRatioPerSecond, healthPerSecondCap (0 = unlimited)");
-        Entry($"reflection: {chance}, 0.1, 0.5, 25", "chance, actualMeleeDamageReflected, procChance, damageCap per hit (0 = unlimited)");
+        Entry($"reflection: {chance}, 0.1, 0.5, 25", "chance, actualMeleeDamageReflected (0-10, 3 = 300%), procChance (0-1), damageCap per hit (0 = unlimited)");
         Entry($"vortex: {chance}, 0.5", "chance, projectileIgnoreChance (0-1)");
         Entry($"adaptive: {chance}, 0.5", "chance, rememberedElementReduction (fire, frost, lightning, poison or spirit)");
         Entry($"unflinching: {chance}", "chance");
         Entry($"chameleon: {chance}, 10", "chance, immunitySwitchSeconds");
         Entry($"soulbound: {chance}, 24, 3, {soulboundCooldown}", "chance, radiusMeters (>0 to 64), maxLinks (1-8), reconnectSeconds (1-3600)");
         AppendIndented(builder, 2, "# Affliction");
-        Entry($"exposed: {chance}, 0.2, 0.5, {CreatureModifierManager.ExposedDefaultDuration}", "chance, damageTakenIncrease, procChance, duration");
+        Entry($"exposed: {chance}, 0.2, 0.5, {CreatureModifierManager.ExposedDefaultDuration}", "chance, damageTakenIncrease (0-10), procChance, duration");
         Entry($"weakened: {chance}, 0.2, 0.5, {CreatureModifierManager.WeakenedDefaultDuration}", "chance, outgoingDamageReduction, procChance, duration");
         Entry($"withered: {chance}, 0.5, 0.5, {CreatureModifierManager.WitheredDefaultDuration}", "chance, healingReduction, procChance, duration");
         Entry($"crippling: {chance}, 0.5, 0.5, 0.5, {CreatureModifierManager.CripplingDefaultDuration}", "chance, moveReduction, jumpReduction, procChance, duration");
-        Entry($"disruptive: {chance}, 0.5, 1, 0.5, {CreatureModifierManager.DisruptiveDefaultDuration}", "chance, staminaCostIncrease, eitrCostIncrease, procChance, duration");
+        Entry($"disruptive: {chance}, 0.5, 1, 0.5, {CreatureModifierManager.DisruptiveDefaultDuration}", "chance, staminaCostIncrease (0-10), eitrCostIncrease (0-10), procChance, duration");
         Entry($"adrenalineDrain: {chance}, 0.5, 0.5, 0.5, {CreatureModifierManager.AdrenalineDrainDefaultDuration}", "chance, currentAdrenalineRemoved, adrenalineGainReduction, procChance, duration");
-        Entry($"corrosive: {chance}, 0.5, 0.01, 0.5, {CreatureModifierManager.CorrosiveDefaultDuration}", "chance, durabilityLossBonus, corrosionPerSecond (lowest durability ratio), procChance, duration");
+        Entry($"corrosive: {chance}, 0.5, 0.01, 0.5, {CreatureModifierManager.CorrosiveDefaultDuration}", "chance, durabilityLossBonus (0-10), corrosionPerSecond (0-1, lowest durability ratio), procChance, duration");
         AppendIndented(builder, 2, "# Automatic rolls can give either Disorienting or Blinding, never both.");
         Entry($"disorienting: {chance}, 0.5, {CreatureModifierManager.DisorientingDefaultDuration}", "chance, procChance, duration");
         Entry($"blinding: {chance}, 4, 0.5, {CreatureModifierManager.BlindingDefaultDuration}", "chance, visibilityMeters (1-64), procChance, duration");
         Entry($"toxicAura: {chance}, 0.1", "chance, fraction of player max HP as poison (applied every 1 s within body radius + 3 m)");
         AppendIndented(builder, 2, "# Special");
-        Entry($"swift: {chance}, 0.4", "chance, movementSpeedBonus");
+        Entry($"swift: {chance}, 0.4", "chance, movementSpeedBonus (0-2)");
         AppendIndented(builder, 2, "# Homing requires a suitable projectile attack and cannot roll alongside Undodgeable.");
         Entry($"homing: {chance}, 0.5", "chance, strongHomingChance (0-1, first volley only)");
-        Entry($"vampiric: {chance}, 1.0", "chance, healingRatio (direct HP loss plus fire and poison after resistance)");
-        Entry($"reaping: {chance}, 0.05, 20, 0.1, 2, 0.01, 0.2, 0.05, 0.5", "chance, healPerKill, healMaxActivations, maxHealthPerKill, maxHealthCap, damagePerKill, damageCap, scalePerKill, scaleCap");
+        Entry($"vampiric: {chance}, 1.0", "chance, healingRatio (0-10, direct HP loss plus fire and poison after resistance)");
+        Entry($"reaping: {chance}, 0.05, 20, 0.1, 2, 0.01, 0.2, 0.05, 0.5", "chance, healPerKill (0-10, fraction of base max HP), healMaxActivations, maxHealthPerKill, maxHealthCap, damagePerKill, damageCap, scalePerKill, scaleCap");
         Entry($"blink: {chance}, 6, 16", "chance, cooldownSeconds, maxRangeMeters (built-in effects)");
         Entry($"omen: {chance}, 0.5", "chance, forcedEnforcerChance");
         Entry($"juggernaut: {chance}, 150, 5", "chance, minimumPushForce, cooldownSeconds");
@@ -5567,7 +5576,9 @@ internal static class CreatureDomainManager
         AppendTemplateLine(builder, 2, "hunt: [true, true, 3]                 # enableHuntPlayer, attackPlayerObjects, privateAreaTriggerThreshold.");
         AppendTemplateLine(builder, 2, "chase: [0, 999, 200, 2]              # interceptTimeMin, interceptTimeMax, maxChaseDistance, minAttackInterval.");
         AppendTemplateLine(builder, 2, "circle: [5, 2, 6]                    # circleTargetInterval, circleTargetDuration, circleTargetDistance.");
-        AppendTemplateLine(builder, 2, "hurtFlee: [false, 0, 0, false, 0, 0, false] # fleeIfHurtWhenTargetCantBeReached, fleeUnreachableSinceAttacking, fleeUnreachableSinceHurt, fleeIfNotAlerted, fleeIfLowHealth, fleeTimeSinceHurt, fleeInLava.");
+        AppendTemplateLine(builder, 2, "hurtFlee: [false, 30, 20, false, 0, 0, false] # fleeIfHurtWhenTargetCantBeReached, fleeUnreachableSinceAttacking, fleeUnreachableSinceHurt, fleeIfNotAlerted, fleeIfLowHealth, fleeTimeSinceHurt, fleeInLava.");
+        AppendTemplateLine(builder, 2, "# With a target and the first flag enabled, flee if seconds since attacking > the second value and seconds since hurt < the third.");
+        AppendTemplateLine(builder, 2, "# The pair 0, 0 or a negative timer keeps the vanilla 30, 20 seconds. A positive second value with a zero third value prevents this flee condition.");
         AppendTemplateLine(builder, 2, "charge: [false, false]                # circulateWhileCharging, circulateWhileChargingFlying.");
         AppendTemplateLine(builder, 2, "sleep: [false, 20, true, 50, 0, 0, 999] # sleeping, wakeupRange, noiseWakeup, maxNoiseWakeupRange, wakeUpDelayMin, wakeUpDelayMax, fallAsleepDistance.");
         AppendTemplateLine(builder, 2, "avoidLand: false");

@@ -211,6 +211,25 @@ internal static class CreatureModifierCatalog
 
     private static readonly HashSet<string> KeySet = new(Keys, StringComparer.OrdinalIgnoreCase);
 
+    internal const float MaxBonus = 10f;
+    internal const float MaxSpeedBonus = 2f;
+    private static readonly HashSet<string> BonusKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "enraged", "overwhelming", "fire", "frost", "lightning", "spirit", "staggering",
+        "reflection", "exposed", "disruptive", "corrosive", "vampiric", "reaping"
+    };
+
+    // Only ratio fields use these limits. Distances, timers and counts have their own rules.
+    internal static float PowerLimit(string modifier)
+    {
+        if (BonusKeys.Contains(modifier)) return MaxBonus;
+        return modifier.Equals("attackSpeed", StringComparison.OrdinalIgnoreCase) ||
+               modifier.Equals("swift", StringComparison.OrdinalIgnoreCase) ? MaxSpeedBonus : 1f;
+    }
+
+    internal static float SecondaryPowerLimit(string modifier) =>
+        modifier.Equals("disruptive", StringComparison.OrdinalIgnoreCase) ? MaxBonus : 1f;
+
     internal static bool IsKnown(string modifier)
     {
         return !string.IsNullOrWhiteSpace(modifier) && KeySet.Contains(modifier.Trim());

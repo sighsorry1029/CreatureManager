@@ -19,52 +19,54 @@
 #
 # Tuple format
 # The first value (chance, 0-100) controls selection. Omit trailing values to inherit them.
+# Bonus and ratio fields marked 0-10 accept up to 1000%. A bonus of 2 adds 200% (3x total).
+# attackSpeed and swift accept bonuses of 0-2 (up to 3x speed). All procChance values stay within 0-1.
 # On-hit Afflictions end with procChance (0-1 per damaging hit) and duration in seconds. Success refreshes the timer.
 
 Global:
 #   modifierDistanceScaling: [0.03, 1000, 8] # chanceStep, stepMeters, maxSteps (before Enforcer overrides)
   modifiers:
     # Offense
-    enraged: 5, 0.15                     # chance, damageBonus (blunt, slash and pierce after conversion)
-    overwhelming: 5, 0.4                 # chance, maxDamageBonus at low health (0-1)
+    enraged: 5, 0.15                     # chance, damageBonus (0-10, blunt, slash and pierce after conversion)
+    overwhelming: 5, 0.4                 # chance, maxDamageBonus (0-10, scales with missing health)
     # Fire, Frost and Lightning share converted damage. Bonuses count poison and spirit at half value.
-    fire: 5, 0.2                         # chance, addedFireDamage (0.2 = 20% bonus before resistance)
-    frost: 5, 0.1                        # chance, addedFrostDamage
-    lightning: 5, 0.1                    # chance, addedLightningDamage
-    spirit: 5, 0.05                      # chance, addedSpiritDamage over time
+    fire: 5, 0.2                         # chance, addedFireDamage (0-10, 0.2 = 20% bonus before resistance)
+    frost: 5, 0.1                        # chance, addedFrostDamage (0-10)
+    lightning: 5, 0.1                    # chance, addedLightningDamage (0-10)
+    spirit: 5, 0.05                      # chance, addedSpiritDamage (0-10, over time)
     armorPiercing: 5, 0.3                # chance, fraction of player body armor ignored
-    staggering: 5, 0.6                   # chance, staggerBonus
+    staggering: 5, 0.6                   # chance, staggerBonus (0-10)
     undodgeable: 5, 0.25                 # chance, damageReduction
-    attackSpeed: 5, 0.3                  # chance, attackSpeedBonus
+    attackSpeed: 5, 0.3                  # chance, attackSpeedBonus (0-2)
     # Defense
     armored: 5, 0.3                      # chance, damageReduction (blunt, slash, pierce, chop and pickaxe)
     defiant: 5, 0.6                      # chance, maxDamageReduction at low health (0-0.9)
     deathward: 5, 0.2, 10, 3             # chance, restoredHealthRatio, cooldownSeconds, maxActivations
     regenerating: 5, 0.01, 20            # chance, maxHealthRatioPerSecond, healthPerSecondCap (0 = unlimited)
-    reflection: 5, 0.1, 0.5, 25          # chance, actualMeleeDamageReflected, procChance, damageCap per hit (0 = unlimited)
+    reflection: 5, 0.1, 0.5, 25          # chance, actualMeleeDamageReflected (0-10, 3 = 300%), procChance (0-1), damageCap per hit (0 = unlimited)
     vortex: 5, 0.5                       # chance, projectileIgnoreChance (0-1)
     adaptive: 5, 0.5                     # chance, rememberedElementReduction (fire, frost, lightning, poison or spirit)
     unflinching: 5                       # chance
     chameleon: 5, 10                     # chance, immunitySwitchSeconds
     soulbound: 5, 24, 3, 10              # chance, radiusMeters (>0 to 64), maxLinks (1-8), reconnectSeconds (1-3600)
     # Affliction
-    exposed: 5, 0.2, 0.5, 7              # chance, damageTakenIncrease, procChance, duration
+    exposed: 5, 0.2, 0.5, 7              # chance, damageTakenIncrease (0-10), procChance, duration
     weakened: 5, 0.2, 0.5, 9             # chance, outgoingDamageReduction, procChance, duration
     withered: 5, 0.5, 0.5, 10            # chance, healingReduction, procChance, duration
     crippling: 5, 0.5, 0.5, 0.5, 4       # chance, moveReduction, jumpReduction, procChance, duration
-    disruptive: 5, 0.5, 1, 0.5, 6        # chance, staminaCostIncrease, eitrCostIncrease, procChance, duration
+    disruptive: 5, 0.5, 1, 0.5, 6        # chance, staminaCostIncrease (0-10), eitrCostIncrease (0-10), procChance, duration
     adrenalineDrain: 5, 0.5, 0.5, 0.5, 8 # chance, currentAdrenalineRemoved, adrenalineGainReduction, procChance, duration
-    corrosive: 5, 0.5, 0.01, 0.5, 5      # chance, durabilityLossBonus, corrosionPerSecond (lowest durability ratio), procChance, duration
+    corrosive: 5, 0.5, 0.01, 0.5, 5      # chance, durabilityLossBonus (0-10), corrosionPerSecond (0-1, lowest durability ratio), procChance, duration
     # Automatic rolls can give either Disorienting or Blinding, never both.
     disorienting: 5, 0.5, 2              # chance, procChance, duration
     blinding: 5, 4, 0.5, 3               # chance, visibilityMeters (1-64), procChance, duration
     toxicAura: 5, 0.1                    # chance, fraction of player max HP as poison (applied every 1 s within body radius + 3 m)
     # Special
-    swift: 5, 0.4                        # chance, movementSpeedBonus
+    swift: 5, 0.4                        # chance, movementSpeedBonus (0-2)
     # Homing requires a suitable projectile attack and cannot roll alongside Undodgeable.
     homing: 5, 0.5                       # chance, strongHomingChance (0-1, first volley only)
-    vampiric: 5, 1.0                     # chance, healingRatio (direct HP loss plus fire and poison after resistance)
-    reaping: 5, 0.05, 20, 0.1, 2, 0.01, 0.2, 0.05, 0.5 # chance, healPerKill, healMaxActivations, maxHealthPerKill, maxHealthCap, damagePerKill, damageCap, scalePerKill, scaleCap
+    vampiric: 5, 1.0                     # chance, healingRatio (0-10, direct HP loss plus fire and poison after resistance)
+    reaping: 5, 0.05, 20, 0.1, 2, 0.01, 0.2, 0.05, 0.5 # chance, healPerKill (0-10, fraction of base max HP), healMaxActivations, maxHealthPerKill, maxHealthCap, damagePerKill, damageCap, scalePerKill, scaleCap
     blink: 5, 6, 16                      # chance, cooldownSeconds, maxRangeMeters (built-in effects)
     omen: 5, 0.5                         # chance, forcedEnforcerChance
     juggernaut: 5, 150, 5                # chance, minimumPushForce, cooldownSeconds
@@ -75,46 +77,46 @@ Global:
 Boss:
   modifiers:
     # Offense
-    enraged: 10, 0.15                    # chance, damageBonus (blunt, slash and pierce after conversion)
-    overwhelming: 10, 0.4                # chance, maxDamageBonus at low health (0-1)
+    enraged: 10, 0.15                    # chance, damageBonus (0-10, blunt, slash and pierce after conversion)
+    overwhelming: 10, 0.4                # chance, maxDamageBonus (0-10, scales with missing health)
     # Fire, Frost and Lightning share converted damage. Bonuses count poison and spirit at half value.
-    fire: 10, 0.2                        # chance, addedFireDamage (0.2 = 20% bonus before resistance)
-    frost: 10, 0.1                       # chance, addedFrostDamage
-    lightning: 10, 0.1                   # chance, addedLightningDamage
-    spirit: 10, 0.05                     # chance, addedSpiritDamage over time
+    fire: 10, 0.2                        # chance, addedFireDamage (0-10, 0.2 = 20% bonus before resistance)
+    frost: 10, 0.1                       # chance, addedFrostDamage (0-10)
+    lightning: 10, 0.1                   # chance, addedLightningDamage (0-10)
+    spirit: 10, 0.05                     # chance, addedSpiritDamage (0-10, over time)
     armorPiercing: 10, 0.3               # chance, fraction of player body armor ignored
-    staggering: 10, 0.6                  # chance, staggerBonus
+    staggering: 10, 0.6                  # chance, staggerBonus (0-10)
     undodgeable: 10, 0.25                # chance, damageReduction
-    attackSpeed: 10, 0.3                 # chance, attackSpeedBonus
+    attackSpeed: 10, 0.3                 # chance, attackSpeedBonus (0-2)
     # Defense
     armored: 10, 0.3                     # chance, damageReduction (blunt, slash, pierce, chop and pickaxe)
     defiant: 10, 0.6                     # chance, maxDamageReduction at low health (0-0.9)
     deathward: 10, 0.2, 10, 3            # chance, restoredHealthRatio, cooldownSeconds, maxActivations
     regenerating: 10, 0.002, 20          # chance, maxHealthRatioPerSecond, healthPerSecondCap (0 = unlimited)
-    reflection: 10, 0.1, 0.5, 25         # chance, actualMeleeDamageReflected, procChance, damageCap per hit (0 = unlimited)
+    reflection: 10, 0.1, 0.5, 25         # chance, actualMeleeDamageReflected (0-10, 3 = 300%), procChance (0-1), damageCap per hit (0 = unlimited)
     vortex: 10, 0.5                      # chance, projectileIgnoreChance (0-1)
     adaptive: 10, 0.5                    # chance, rememberedElementReduction (fire, frost, lightning, poison or spirit)
     unflinching: 10                      # chance
     chameleon: 10, 10                    # chance, immunitySwitchSeconds
     soulbound: 10, 24, 3, 20             # chance, radiusMeters (>0 to 64), maxLinks (1-8), reconnectSeconds (1-3600)
     # Affliction
-    exposed: 10, 0.2, 0.5, 7             # chance, damageTakenIncrease, procChance, duration
+    exposed: 10, 0.2, 0.5, 7             # chance, damageTakenIncrease (0-10), procChance, duration
     weakened: 10, 0.2, 0.5, 9            # chance, outgoingDamageReduction, procChance, duration
     withered: 10, 0.5, 0.5, 10           # chance, healingReduction, procChance, duration
     crippling: 10, 0.5, 0.5, 0.5, 4      # chance, moveReduction, jumpReduction, procChance, duration
-    disruptive: 10, 0.5, 1, 0.5, 6       # chance, staminaCostIncrease, eitrCostIncrease, procChance, duration
+    disruptive: 10, 0.5, 1, 0.5, 6       # chance, staminaCostIncrease (0-10), eitrCostIncrease (0-10), procChance, duration
     adrenalineDrain: 10, 0.5, 0.5, 0.5, 8 # chance, currentAdrenalineRemoved, adrenalineGainReduction, procChance, duration
-    corrosive: 10, 0.5, 0.01, 0.5, 5     # chance, durabilityLossBonus, corrosionPerSecond (lowest durability ratio), procChance, duration
+    corrosive: 10, 0.5, 0.01, 0.5, 5     # chance, durabilityLossBonus (0-10), corrosionPerSecond (0-1, lowest durability ratio), procChance, duration
     # Automatic rolls can give either Disorienting or Blinding, never both.
     disorienting: 10, 0.5, 2             # chance, procChance, duration
     blinding: 10, 4, 0.5, 3              # chance, visibilityMeters (1-64), procChance, duration
     toxicAura: 10, 0.1                   # chance, fraction of player max HP as poison (applied every 1 s within body radius + 3 m)
     # Special
-    swift: 10, 0.4                       # chance, movementSpeedBonus
+    swift: 10, 0.4                       # chance, movementSpeedBonus (0-2)
     # Homing requires a suitable projectile attack and cannot roll alongside Undodgeable.
     homing: 10, 0.5                      # chance, strongHomingChance (0-1, first volley only)
-    vampiric: 10, 1.0                    # chance, healingRatio (direct HP loss plus fire and poison after resistance)
-    reaping: 10, 0.05, 20, 0.1, 2, 0.01, 0.2, 0.05, 0.5 # chance, healPerKill, healMaxActivations, maxHealthPerKill, maxHealthCap, damagePerKill, damageCap, scalePerKill, scaleCap
+    vampiric: 10, 1.0                    # chance, healingRatio (0-10, direct HP loss plus fire and poison after resistance)
+    reaping: 10, 0.05, 20, 0.1, 2, 0.01, 0.2, 0.05, 0.5 # chance, healPerKill (0-10, fraction of base max HP), healMaxActivations, maxHealthPerKill, maxHealthCap, damagePerKill, damageCap, scalePerKill, scaleCap
     blink: 10, 6, 16                     # chance, cooldownSeconds, maxRangeMeters (built-in effects)
     omen: 10, 0.5                        # chance, forcedEnforcerChance
     juggernaut: 10, 150, 5               # chance, minimumPushForce, cooldownSeconds
@@ -125,46 +127,46 @@ Boss:
 Enforcer:
   modifiers:
     # Offense
-    enraged: 10, 0.15                    # chance, damageBonus (blunt, slash and pierce after conversion)
-    overwhelming: 10, 0.4                # chance, maxDamageBonus at low health (0-1)
+    enraged: 10, 0.15                    # chance, damageBonus (0-10, blunt, slash and pierce after conversion)
+    overwhelming: 10, 0.4                # chance, maxDamageBonus (0-10, scales with missing health)
     # Fire, Frost and Lightning share converted damage. Bonuses count poison and spirit at half value.
-    fire: 10, 0.2                        # chance, addedFireDamage (0.2 = 20% bonus before resistance)
-    frost: 10, 0.1                       # chance, addedFrostDamage
-    lightning: 10, 0.1                   # chance, addedLightningDamage
-    spirit: 10, 0.05                     # chance, addedSpiritDamage over time
+    fire: 10, 0.2                        # chance, addedFireDamage (0-10, 0.2 = 20% bonus before resistance)
+    frost: 10, 0.1                       # chance, addedFrostDamage (0-10)
+    lightning: 10, 0.1                   # chance, addedLightningDamage (0-10)
+    spirit: 10, 0.05                     # chance, addedSpiritDamage (0-10, over time)
     armorPiercing: 10, 0.3               # chance, fraction of player body armor ignored
-    staggering: 10, 0.6                  # chance, staggerBonus
+    staggering: 10, 0.6                  # chance, staggerBonus (0-10)
     undodgeable: 10, 0.25                # chance, damageReduction
-    attackSpeed: 10, 0.3                 # chance, attackSpeedBonus
+    attackSpeed: 10, 0.3                 # chance, attackSpeedBonus (0-2)
     # Defense
     armored: 10, 0.3                     # chance, damageReduction (blunt, slash, pierce, chop and pickaxe)
     defiant: 10, 0.6                     # chance, maxDamageReduction at low health (0-0.9)
     deathward: 10, 0.2, 10, 3            # chance, restoredHealthRatio, cooldownSeconds, maxActivations
     regenerating: 10, 0.005, 20          # chance, maxHealthRatioPerSecond, healthPerSecondCap (0 = unlimited)
-    reflection: 10, 0.1, 0.5, 25         # chance, actualMeleeDamageReflected, procChance, damageCap per hit (0 = unlimited)
+    reflection: 10, 0.1, 0.5, 25         # chance, actualMeleeDamageReflected (0-10, 3 = 300%), procChance (0-1), damageCap per hit (0 = unlimited)
     vortex: 10, 0.5                      # chance, projectileIgnoreChance (0-1)
     adaptive: 10, 0.5                    # chance, rememberedElementReduction (fire, frost, lightning, poison or spirit)
     unflinching: 10                      # chance
     chameleon: 10, 10                    # chance, immunitySwitchSeconds
     soulbound: 10, 24, 3, 10             # chance, radiusMeters (>0 to 64), maxLinks (1-8), reconnectSeconds (1-3600)
     # Affliction
-    exposed: 10, 0.2, 0.5, 7             # chance, damageTakenIncrease, procChance, duration
+    exposed: 10, 0.2, 0.5, 7             # chance, damageTakenIncrease (0-10), procChance, duration
     weakened: 10, 0.2, 0.5, 9            # chance, outgoingDamageReduction, procChance, duration
     withered: 10, 0.5, 0.5, 10           # chance, healingReduction, procChance, duration
     crippling: 10, 0.5, 0.5, 0.5, 4      # chance, moveReduction, jumpReduction, procChance, duration
-    disruptive: 10, 0.5, 1, 0.5, 6       # chance, staminaCostIncrease, eitrCostIncrease, procChance, duration
+    disruptive: 10, 0.5, 1, 0.5, 6       # chance, staminaCostIncrease (0-10), eitrCostIncrease (0-10), procChance, duration
     adrenalineDrain: 10, 0.5, 0.5, 0.5, 8 # chance, currentAdrenalineRemoved, adrenalineGainReduction, procChance, duration
-    corrosive: 10, 0.5, 0.01, 0.5, 5     # chance, durabilityLossBonus, corrosionPerSecond (lowest durability ratio), procChance, duration
+    corrosive: 10, 0.5, 0.01, 0.5, 5     # chance, durabilityLossBonus (0-10), corrosionPerSecond (0-1, lowest durability ratio), procChance, duration
     # Automatic rolls can give either Disorienting or Blinding, never both.
     disorienting: 10, 0.5, 2             # chance, procChance, duration
     blinding: 10, 4, 0.5, 3              # chance, visibilityMeters (1-64), procChance, duration
     toxicAura: 10, 0.1                   # chance, fraction of player max HP as poison (applied every 1 s within body radius + 3 m)
     # Special
-    swift: 10, 0.4                       # chance, movementSpeedBonus
+    swift: 10, 0.4                       # chance, movementSpeedBonus (0-2)
     # Homing requires a suitable projectile attack and cannot roll alongside Undodgeable.
     homing: 10, 0.5                      # chance, strongHomingChance (0-1, first volley only)
-    vampiric: 10, 1.0                    # chance, healingRatio (direct HP loss plus fire and poison after resistance)
-    reaping: 10, 0.05, 20, 0.1, 2, 0.01, 0.2, 0.05, 0.5 # chance, healPerKill, healMaxActivations, maxHealthPerKill, maxHealthCap, damagePerKill, damageCap, scalePerKill, scaleCap
+    vampiric: 10, 1.0                    # chance, healingRatio (0-10, direct HP loss plus fire and poison after resistance)
+    reaping: 10, 0.05, 20, 0.1, 2, 0.01, 0.2, 0.05, 0.5 # chance, healPerKill (0-10, fraction of base max HP), healMaxActivations, maxHealthPerKill, maxHealthCap, damagePerKill, damageCap, scalePerKill, scaleCap
     blink: 10, 6, 16                     # chance, cooldownSeconds, maxRangeMeters (built-in effects)
     omen: 10, 0.5                        # chance, forcedEnforcerChance
     juggernaut: 10, 150, 5               # chance, minimumPushForce, cooldownSeconds

@@ -138,14 +138,14 @@ internal static class ReflectionContracts
             Reset();
             capped = Add(false, 42, Character.Faction.ForestMonsters);
             player = Add(true, 43, Character.Faction.Players);
-            Set(capped, ZDOVars.s_maxHealth, 2000f);
+            Set(capped, "CreatureManager_ReflectionPower".GetStableHashCode(), 3f);
             Observe(capped);
-            Request(capped, player, 1, 100f);
+            Request(capped, player, 1, 60f);
             Require(Step(Pending[0]) && Sent.Count == 0, "pending hit waits for synchronized loss");
             ReflectionCaps[capped.m_uid] = cap;
-            SyncHealth(capped, 1000f);
-            Require(!Step(Pending[0]) && Sent.Single().Damage == (cap == 0 ? 100f : cap) && Budget(capped) == 0f,
-                "approval uses current source cap and consumes the full loss");
+            SyncHealth(capped, 80f);
+            Require(!Step(Pending[0]) && Sent.Single().Damage == (cap == 0 ? 60f : cap) && Budget(capped) == 0f,
+                "300% reflection consumes 20 HP of evidence and applies the current per-hit cap last");
         }
     }
 

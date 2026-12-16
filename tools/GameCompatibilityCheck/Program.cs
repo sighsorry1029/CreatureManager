@@ -14,7 +14,10 @@ internal static class Program
     private static string[] SearchPaths = Array.Empty<string>();
     private static int Failures;
 
-    private static int Main(string[] args)
+    private static int Main(string[] args) =>
+        ProbeWorkspace.Run("CreatureManager-check-", () => RunProbe(args));
+
+    private static int RunProbe(string[] args)
     {
         if (args.Length != 3 && args.Length != 4) { System.Console.Error.WriteLine("Usage: GameCompatibilityCheck <plugin.dll> <original Managed directory> <BepInEx core directory> [DropThat.dll]"); return 2; }
         SearchPaths = new[] { Path.GetFullPath(args[1]), Path.GetFullPath(args[2]), Path.GetDirectoryName(Path.GetFullPath(args[0]))! };
@@ -43,7 +46,7 @@ internal static class Program
         System.Console.WriteLine("Runtime reference paths match the original Managed directory.");
         // BepInEx's static core config is created by the plugin-registry fixtures. Keep it
         // outside the installed game and user config, without starting the real Chainloader.
-        string fixtureConfig = Path.Combine(Path.GetTempPath(), "CreatureManager-check-" + Guid.NewGuid(), "config");
+        string fixtureConfig = Path.Combine(ProbeWorkspace.Root, "config");
         typeof(BepInEx.Paths).GetProperty("ConfigPath")!.SetValue(null, fixtureConfig);
         typeof(BepInEx.Paths).GetProperty("BepInExConfigPath")!.SetValue(null, Path.Combine(fixtureConfig, "BepInEx.cfg"));
         // Offline fixture: accept ServerSync's scheduled startup action without creating a Unity object
@@ -77,6 +80,7 @@ internal static class Program
         BossBlockerContracts.Run(plugin);
         ModifierLimitContracts.Run(plugin);
         HomingContracts.Run(plugin);
+        FleeTimingContracts.Run(plugin);
         NecromancerContracts.Run(plugin);
         NecromancerRewardContracts.Run(plugin);
         NecromancerWireContracts.Run(plugin);

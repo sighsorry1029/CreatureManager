@@ -586,6 +586,7 @@ internal static class CreatureManagerBaseAiAwakePatch
     private static void Postfix(BaseAI __instance)
     {
         CreatureFactionManager.SetupBaseAi(__instance);
+        if (__instance is MonsterAI monster) CreatureFleeTiming.BindSpawn(monster);
     }
 }
 

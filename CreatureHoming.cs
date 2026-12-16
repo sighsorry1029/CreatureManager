@@ -54,8 +54,11 @@ internal static class CreatureAttackLoadout
             missing &= ~WeaponSupport(humanoid, item, missing);
             if (missing == Mask.None) return missing;
         }
-        // Registered custom projectiles can supply their own damage at launch.
-        return CreatureCombatApi.HasProjectileSource(character) ? Mask.None : missing;
+        // Preserve the existing contract for projectiles that supply their damage at launch.
+        if (CreatureCombatApi.HasProjectileSource(character)) return Mask.None;
+        if ((missing & Mask.Enraged) != 0 && CreatureCombatApi.HasPhysicalAttackSource(character))
+            missing &= ~Mask.Enraged;
+        return missing;
     }
 
     private static Mask WeaponSupport(Humanoid humanoid, ItemDrop.ItemData weapon, Mask requested)

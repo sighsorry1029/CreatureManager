@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.3
+
+**Update the server and all clients together.** If you set modifier bonuses above `1`, review them before playing. Values previously capped at 100% can now have a stronger effect. Default modifier values are unchanged.
+
+- **Flee timing** now uses the second and third values of `monsterAI.hurtFlee` in `ai.yml`. With the first flag enabled, `10, 5` lets a creature flee if it has gone more than 10 seconds without attacking and took damage less than 5 seconds ago. The seven-value format stays the same. Creatures without a configured or inherited setting keep Valheim’s 30- and 20-second thresholds. The old `0, 0` pair or a negative timer also keeps those thresholds.
+- **Enraged** can now roll for creatures with custom physical attacks, including unarmed kicks and bites, when their mod registers them through `RegisterCustomPhysicalAttackSource`. This registration leaves Homing eligibility and existing rolls unchanged.
+- **Modifier limits** now allow bonuses and ratios up to `10` (1000%) for the fields marked `0-10` in the [modifier template](https://github.com/sighsorry1029/CreatureManager/blob/main/docs/defaults/modifier.yml). The `attackSpeed` and `swift` bonuses go up to `2`, which triples attack or movement speed. Trigger chances still range from `0` to `1`.
+- **ServerSync** no longer leaves temporary work queues behind in CreatureManager when players repeatedly connect and disconnect.
+
 ## 1.4.2
 
 **Update the server and all clients together.** Player Target Switching remains off by default.

@@ -14,8 +14,8 @@ reference to the consumer, assembly hash or plugin version check is required.
 
 If CreatureManager is missing, disabled or lacks a method, keep the creature's ordinary
 behavior. Treat a missing boolean query as false and a missing multiplier as 1. Resolve
-registration and unregistration together, and require the projectile launch method before
-registering a source. On failure, unregister the affected integration and discard its
+registration and unregistration together. For projectile sources also require the launch
+method. On failure, unregister the affected integration and discard its
 delegates. Keep unrelated features active. Running DLL replacement is unsupported.
 
 Registrations can precede CreatureManager initialization and persist across scene changes.
@@ -53,6 +53,23 @@ effects once, then use `Character.Damage`. CreatureManager handles its own damag
 modifiers through that path. Avoid a second level multiplier, cue for every impact, or
 direct calls to internal RPC damage handlers.
 
+## Custom physical attacks
+
+| Signature | Call site and responsibility |
+| --- | --- |
+| `void RegisterCustomPhysicalAttackSource(Func<Character, bool> probe)` | Identify a Humanoid with MonsterAI that can deliver scripted blunt, slash or pierce damage, such as a kick or bite. |
+| `void UnregisterCustomPhysicalAttackSource(Func<Character, bool> probe)` | Remove the same callback when the integration ends. |
+
+Register before the first creature starts, including before a transformation. A probe
+describes the attacks available to that actor even while idle or on cooldown. Return false
+for unrelated creatures or an attack set that deals only elemental damage. Report an
+attack in progress separately with `RegisterCustomAttackState`.
+
+This callback makes the actor eligible for Enraged only. The usual roll, command,
+inheritance and saved modifier checks still apply. Registration does not reroll existing
+creatures. CreatureManager scales the remaining blunt, slash and pierce channels after
+elemental conversion when it processes the hit. Send the normal damage once.
+
 ## Custom projectiles
 
 | Signature | Call site and responsibility |
@@ -61,8 +78,10 @@ direct calls to internal RPC damage handlers.
 | `void UnregisterCustomProjectileSource(Func<Character, bool> probe)` | Remove the eligibility callback. |
 | `void RegisterCustomProjectile(Projectile projectile, Humanoid shooter)` | After each successful custom `Projectile.Setup`, report that shot once. Native `Attack.FireProjectileBurst` launches are already observed. |
 
-The source callback makes the actor eligible for Homing. The modifier still has to be
-active. CreatureManager verifies the setup owner, shooter and projectile authority, hostile
+The projectile source callback keeps its existing eligibility for Homing and Enraged,
+since a custom projectile can supply its own damage at launch. Register it only for real
+networked shots. The modifier still has to be active. CreatureManager verifies the
+setup owner, shooter and projectile authority, hostile
 player target and native steering support. A second notification does not create a second
 flight component. Secondary impacts and unrelated projectiles are outside the contract.
 Each accepted notification counts as a single shot and rolls its own strong tracking chance.

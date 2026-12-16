@@ -214,6 +214,10 @@ internal static class CreaturePrefabBaseline
         if (!ReferenceEquals(prefab, null))
         {
             Entries.Remove(prefab.GetInstanceID());
+            if (prefab && prefab.TryGetComponent(out MonsterAI ai))
+            {
+                CreatureFleeTiming.Clear(ai);
+            }
         }
     }
 
@@ -1032,6 +1036,7 @@ internal static class CreaturePrefabBaseline
                     ai.m_fleeIfHurtWhenTargetCantBeReached = _fleeIfHurt;
                     ai.m_fleeUnreachableSinceAttacking = _fleeUnreachableSinceAttacking;
                     ai.m_fleeUnreachableSinceHurt = _fleeUnreachableSinceHurt;
+                    CreatureFleeTiming.Clear(ai);
                     ai.m_fleeIfNotAlerted = _fleeIfNotAlerted;
                     ai.m_fleeIfLowHealth = _fleeIfLowHealth;
                     ai.m_fleeTimeSinceHurt = _fleeTimeSinceHurt;

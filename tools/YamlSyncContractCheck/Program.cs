@@ -434,7 +434,33 @@ try
                 rule.Modifiers["blinding"] is { Chance: 5f, Power: 4f, Cooldown: null, ProcChance: 0.125f, Duration: 3f },
             "Scaling, visibility in meters, proc chance and duration must survive sync.");
     });
-    foreach (string invalid in new[] { "overwhelming: 5, -1", "overwhelming: 5, 1.01", "defiant: 5, 0.91",
+    const string extended = """
+        Global:
+          modifiers:
+            overwhelming: 5, 10
+            attackSpeed: 5, 2
+            swift: 5, 2
+            corrosive: 5, 10, 1, 0.5, 5
+            disruptive: 5, 10, 10, 1, 6
+        Troll:
+          enforcer:
+            modifiers:
+              Disruptive: 10, 2, 3, 0.5, 6
+        """;
+    int warningsBeforeLimits = CreatureManagerPlugin.Log.Warnings.Count;
+    Require(ReadModifierRules(extended, "extended ratios", out var extendedRules), "Extended ratios should load.");
+    RoundTrip(extendedRules, rules =>
+    {
+        Require(CreatureYaml.ValidateDefinitions(rules, "synced extended ratios"), "Extended ratios survive validation.");
+        var global = rules.Single(rule => !rule.EnforcerOnly).Modifiers!;
+        Require(global["overwhelming"].Power == 10 && global["attackSpeed"].Power == 2 && global["swift"].Power == 2 &&
+                global["corrosive"] is { Power: 10, SecondaryPower: 1, ProcChance: 0.5f } &&
+                global["disruptive"] is { Power: 10, SecondaryPower: 10, ProcChance: 1 } &&
+                rules.Single(rule => rule.EnforcerOnly).Modifiers!["disruptive"] is { Power: 2, SecondaryPower: 3, ProcChance: 0.5f },
+            "Keep primary, secondary and trigger values independent for ordinary and Enforcer rules.");
+    });
+    Require(CreatureManagerPlugin.Log.Warnings.Count == warningsBeforeLimits, "Valid ratios should not emit clamp warnings.");
+    foreach (string invalid in new[] { "overwhelming: 5, -1", "overwhelming: 5, 10.01", "corrosive: 5, 10.01", "defiant: 5, 0.91",
         "blinding: 5, 0", "blinding: 5, 65", "blinding: 5, 8, -1", "blinding: 5, 8, 1.01", "blinding: 5, 8, 0.5, 0" })
         Require(!ReadModifierRules(combat + invalid, "invalid combat modifier", out _), "Invalid modifier: " + invalid);
     const string soulRule = "Global:\n  modifiers:\n    soulbound: ";

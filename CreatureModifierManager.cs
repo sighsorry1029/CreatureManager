@@ -482,6 +482,9 @@ internal static class CreatureModifierManager
         ModifierGroup.Special
     };
     private static readonly Dictionary<string, ModifierSpec> ModifierSpecsByKey = BuildModifierSpecsByKey();
+    // Resolve YAML names once. Combat reads use the same limits without string lookups.
+    private static readonly ModifierMask BonusPowerMask = MaskForPowerLimit(CreatureModifierCatalog.MaxBonus);
+    private static readonly ModifierMask SpeedPowerMask = MaskForPowerLimit(CreatureModifierCatalog.MaxSpeedBonus);
     private static readonly int ExposedStatusHash = ExposedStatusName.GetStableHashCode();
     private static readonly int WeakenedStatusHash = WeakenedStatusName.GetStableHashCode();
     private static readonly int WitheredStatusHash = WitheredStatusName.GetStableHashCode();
@@ -1390,7 +1393,7 @@ internal static class CreatureModifierManager
             PowerKey = powerKey;
             DefaultPower = defaultPower;
             ProcChanceKey = procChanceKey;
-            _powerClamp = powerClamp ?? (value => ClampPower(value, defaultPower));
+            _powerClamp = powerClamp ?? (value => ClampPower(mask, value ?? defaultPower));
             _description = description;
         }
 
@@ -1555,7 +1558,7 @@ internal static class CreatureModifierManager
                 ResolvePlayerDebuffDuration(definition.Duration, CripplingDefaultDuration)),
             ModifierMask.Disruptive => DescribeDisruptive(
                 power,
-                Mathf.Clamp01(definition.SecondaryPower ?? DisruptiveDefaultEitrPower),
+                ClampBonus(definition.SecondaryPower ?? DisruptiveDefaultEitrPower),
                 ResolveAfflictionProcChance(definition.ProcChance),
                 ResolvePlayerDebuffDuration(definition.Duration, DisruptiveDefaultDuration)),
             ModifierMask.Reflection => DescribeReflection(power, Mathf.Clamp01(definition.ProcChance ?? ReflectionDefaultProcChance),
@@ -3531,7 +3534,7 @@ internal static class CreatureModifierManager
         SetActiveFloat(zdo, CripplingJumpPowerKey, cripplingActive, Mathf.Clamp01(powers.CripplingJump ?? CripplingDefaultPower));
         SetActiveFloat(zdo, CripplingDurationKey, cripplingActive, ResolvePlayerDebuffDuration(powers.CripplingDuration, CripplingDefaultDuration));
         bool disruptiveActive = HasModifier(mask, ModifierMask.Disruptive);
-        SetActiveFloat(zdo, DisruptiveEitrPowerKey, disruptiveActive, Mathf.Clamp01(powers.DisruptiveEitr ?? DisruptiveDefaultEitrPower));
+        SetActiveFloat(zdo, DisruptiveEitrPowerKey, disruptiveActive, ClampBonus(powers.DisruptiveEitr ?? DisruptiveDefaultEitrPower));
         SetActiveFloat(zdo, DisruptiveDurationKey, disruptiveActive, ResolvePlayerDebuffDuration(powers.DisruptiveDuration, DisruptiveDefaultDuration));
         bool adrenalineDrainActive = HasModifier(mask, ModifierMask.AdrenalineDrain);
         SetActiveFloat(zdo, AdrenalineDrainGainReductionKey, adrenalineDrainActive, Mathf.Clamp01(powers.AdrenalineDrainGainReduction ?? AdrenalineDrainDefaultGainReduction));
@@ -3700,9 +3703,22 @@ internal static class CreatureModifierManager
         SetActiveFloat(target, BlamerFleeHealthRatioKey, blamerActive, source.GetFloat(BlamerFleeHealthRatioKey, 0f));
     }
 
-    private static float ClampPower(float? value, float fallback)
+    private static ModifierMask MaskForPowerLimit(float limit)
     {
-        return Mathf.Clamp01(value ?? fallback);
+        ModifierMask mask = ModifierMask.None;
+        foreach (ModifierSpec spec in ModifierSpecs)
+            if (CreatureModifierCatalog.PowerLimit(spec.Key) == limit) mask |= spec.Mask;
+        return mask;
+    }
+
+    private static float ClampBonus(float value) => Mathf.Clamp(value, 0f, CreatureModifierCatalog.MaxBonus);
+
+    private static float ClampPower(ModifierMask modifier, float value)
+    {
+        if (HasModifier(BonusPowerMask, modifier)) return ClampBonus(value);
+        return HasModifier(SpeedPowerMask, modifier)
+            ? Mathf.Clamp(value, 0f, CreatureModifierCatalog.MaxSpeedBonus)
+            : Mathf.Clamp01(value);
     }
 
     private static float ClampUndodgeableDamageReduction(float? value)
@@ -3976,7 +3992,7 @@ internal static class CreatureModifierManager
 
         if (modifiers.TryGetValue("disruptive", out ModifierDefinition disruptive))
         {
-            if (disruptive.SecondaryPower.HasValue) { powers.DisruptiveEitr = Mathf.Clamp01(disruptive.SecondaryPower.Value); has = true; }
+            if (disruptive.SecondaryPower.HasValue) { powers.DisruptiveEitr = ClampBonus(disruptive.SecondaryPower.Value); has = true; }
             if (disruptive.Duration.HasValue) { powers.DisruptiveDuration = ResolvePlayerDebuffDuration(disruptive.Duration, DisruptiveDefaultDuration); has = true; }
         }
 
@@ -4525,7 +4541,7 @@ internal static class CreatureModifierManager
             return;
         }
 
-        float power = Mathf.Clamp01(zdo.GetFloat(ReflectionPowerKey, ReflectionDefaultPower));
+        float power = ClampBonus(zdo.GetFloat(ReflectionPowerKey, ReflectionDefaultPower));
         if (power <= 0f)
         {
             return;
@@ -5193,7 +5209,7 @@ internal static class CreatureModifierManager
         float maxHealth = sourceZdo.GetFloat(ZDOVars.s_maxHealth, sourcePrefab.m_health);
         float targetHealth = targetZdo.GetFloat(ZDOVars.s_health,
             targetZdo.GetFloat(ZDOVars.s_maxHealth, targetPrefab.m_health));
-        power = Mathf.Clamp01(sourceZdo.GetFloat(ReflectionPowerKey, ReflectionDefaultPower));
+        power = ClampBonus(sourceZdo.GetFloat(ReflectionPowerKey, ReflectionDefaultPower));
         chance = ClampChance(sourceZdo.GetFloat(ReflectionChanceKey, 0f));
         if (!IsPositiveFinite(maxHealth) || !IsPositiveFinite(power) || !IsPositiveFinite(chance) ||
             amount > maxHealth * power + ReflectionDamageAuthorizationTolerance ||
@@ -7293,7 +7309,7 @@ internal static class CreatureModifierManager
 
     private static bool TryApplyCorrosive(ZDO source, Player player)
     {
-        float bonus = Mathf.Clamp01(source.GetFloat(CorrosivePowerKey, CorrosiveDefaultPower));
+        float bonus = ClampBonus(source.GetFloat(CorrosivePowerKey, CorrosiveDefaultPower));
         float rate = Mathf.Clamp01(source.GetFloat(CorrosionPerSecondKey, DefaultCorrosionPerSecond));
         if (bonus <= 0f && rate <= 0f) return false;
 
@@ -7349,6 +7365,12 @@ internal static class CreatureModifierManager
         return effect;
     }
 
+    // Use the destination key for both the original hit and later reads from the player's ZDO.
+    private static float ClampPlayerDebuff(string playerPowerKey, float value) =>
+        playerPowerKey is PlayerExposedPowerKey or PlayerDisruptivePowerKey or PlayerDisruptiveEitrPowerKey or PlayerCorrosivePowerKey
+            ? ClampBonus(value)
+            : Mathf.Clamp01(value);
+
     private static bool TryApplyPlayerDebuff(
         ZDO zdo,
         Player player,
@@ -7361,7 +7383,7 @@ internal static class CreatureModifierManager
         float fallbackDuration,
         Action<PlayerDebuffPowers, float> powerSetter)
     {
-        float power = Mathf.Clamp01(zdo.GetFloat(powerKey, fallbackPower));
+        float power = ClampPlayerDebuff(playerPowerKey, zdo.GetFloat(powerKey, fallbackPower));
         if (power <= 0f)
         {
             return false;
@@ -7398,8 +7420,8 @@ internal static class CreatureModifierManager
         Action<PlayerDebuffPowers, float> primarySetter,
         Action<PlayerDebuffPowers, float> secondarySetter)
     {
-        float primaryPower = Mathf.Clamp01(zdo.GetFloat(primaryPowerKey, fallbackPrimaryPower));
-        float secondaryPower = Mathf.Clamp01(zdo.GetFloat(secondaryPowerKey, fallbackSecondaryPower));
+        float primaryPower = ClampPlayerDebuff(playerPrimaryPowerKey, zdo.GetFloat(primaryPowerKey, fallbackPrimaryPower));
+        float secondaryPower = ClampPlayerDebuff(playerSecondaryPowerKey, zdo.GetFloat(secondaryPowerKey, fallbackSecondaryPower));
         if (primaryPower <= 0f && secondaryPower <= 0f)
         {
             return false;
@@ -7467,7 +7489,7 @@ internal static class CreatureModifierManager
             return power > 0f;
         }
 
-        power = Mathf.Clamp01(selector(state));
+        power = ClampPlayerDebuff(powerKey, selector(state));
         if (power <= 0f)
         {
             power = fallbackPower;
@@ -7493,8 +7515,8 @@ internal static class CreatureModifierManager
         secondaryPower = 0f;
         if (TryGetStoredPlayerDebuffState(player, untilKey, out ZDO zdo))
         {
-            primaryPower = Mathf.Clamp01(zdo.GetFloat(primaryPowerKey, fallbackPrimaryPower));
-            secondaryPower = Mathf.Clamp01(zdo.GetFloat(secondaryPowerKey, fallbackSecondaryPower));
+            primaryPower = ClampPlayerDebuff(primaryPowerKey, zdo.GetFloat(primaryPowerKey, fallbackPrimaryPower));
+            secondaryPower = ClampPlayerDebuff(secondaryPowerKey, zdo.GetFloat(secondaryPowerKey, fallbackSecondaryPower));
             return primaryPower > 0f || secondaryPower > 0f;
         }
 
@@ -7511,8 +7533,8 @@ internal static class CreatureModifierManager
             return primaryPower > 0f || secondaryPower > 0f;
         }
 
-        primaryPower = Mathf.Clamp01(primarySelector(state));
-        secondaryPower = Mathf.Clamp01(secondarySelector(state));
+        primaryPower = ClampPlayerDebuff(primaryPowerKey, primarySelector(state));
+        secondaryPower = ClampPlayerDebuff(secondaryPowerKey, secondarySelector(state));
         return primaryPower > 0f || secondaryPower > 0f;
     }
 
@@ -7544,10 +7566,10 @@ internal static class CreatureModifierManager
     private static void WritePlayerDebuff(ZDO zdo, string powerKey, string untilKey, float power, float until,
         string? secondaryPowerKey, float secondaryPower)
     {
-        zdo.Set(powerKey, Mathf.Clamp01(power));
+        zdo.Set(powerKey, ClampPlayerDebuff(powerKey, power));
         if (secondaryPowerKey != null)
         {
-            zdo.Set(secondaryPowerKey, Mathf.Clamp01(secondaryPower));
+            zdo.Set(secondaryPowerKey, ClampPlayerDebuff(secondaryPowerKey, secondaryPower));
         }
 
         zdo.Set(untilKey, until);
@@ -7561,7 +7583,7 @@ internal static class CreatureModifierManager
             return false;
         }
 
-        power = Mathf.Clamp01(zdo.GetFloat(powerKey, 0f));
+        power = ClampPlayerDebuff(powerKey, zdo.GetFloat(powerKey, 0f));
         return power > 0f;
     }
 
@@ -11006,7 +11028,7 @@ internal static class CreatureModifierManager
 
         if (HasModifier(stored, ModifierMask.Enraged))
         {
-            enragedBonus = Mathf.Clamp01(zdo.GetFloat(EnragedBonusKey, EnragedDefaultPower));
+            enragedBonus = ClampBonus(zdo.GetFloat(EnragedBonusKey, EnragedDefaultPower));
         }
 
         blamerActive = HasModifier(stored, ModifierMask.Blamer) && IsBlamerFleeing(zdo);
@@ -11167,7 +11189,7 @@ internal static class CreatureModifierManager
         }
 
         settings = new ReapingSettings(
-            Mathf.Clamp01(zdo.GetFloat(ReapingPowerKey, ReapingDefaultPower)),
+            ClampBonus(zdo.GetFloat(ReapingPowerKey, ReapingDefaultPower)),
             zdo.GetInt(ReapingHealMaxActivationsKey, ReapingDefaultHealMaxActivations),
             zdo.GetFloat(ReapingMaxHealthPerKillKey, ReapingDefaultMaxHealthPerKill),
             zdo.GetFloat(ReapingMaxHealthCapKey, ReapingDefaultMaxHealthCap),
@@ -11305,10 +11327,10 @@ internal static class CreatureModifierManager
     {
         state.Mask = GetStoredModifierMask(zdo);
         state.SwiftFactor = HasModifier(state.Mask, ModifierMask.Swift)
-            ? Mathf.Max(1f, 1f + Mathf.Clamp01(zdo.GetFloat(SwiftPowerKey, SwiftDefaultPower)))
+            ? Mathf.Max(1f, 1f + ClampPower(ModifierMask.Swift, zdo.GetFloat(SwiftPowerKey, SwiftDefaultPower)))
             : 1f;
         state.AttackSpeedFactor = HasModifier(state.Mask, ModifierMask.AttackSpeed)
-            ? GetAttackSpeedFactor(Mathf.Clamp01(zdo.GetFloat(AttackSpeedPowerKey, AttackSpeedDefaultPower)))
+            ? GetAttackSpeedFactor(ClampPower(ModifierMask.AttackSpeed, zdo.GetFloat(AttackSpeedPowerKey, AttackSpeedDefaultPower)))
             : 1f;
         state.UndodgeableEffectActive = HasModifier(state.Mask, ModifierMask.Undodgeable);
         state.UndodgeableDamageReduction = state.UndodgeableEffectActive
@@ -11351,7 +11373,7 @@ internal static class CreatureModifierManager
             return false;
         }
 
-        power = Mathf.Clamp01(zdo.GetFloat(key, fallback));
+        power = ClampPower(modifier, zdo.GetFloat(key, fallback));
         return power > 0f;
     }
 
