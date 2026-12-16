@@ -18,7 +18,7 @@ internal static class CreatureDomainManager
     private const long ReloadDebounceTicks = TimeSpan.TicksPerSecond / 4;
     private const long SyncedApplyDebounceTicks = TimeSpan.TicksPerSecond / 10;
     private const int SyncedYamlBundleVersion = 8; // Earlier readers could apply companion-only stats to wild creatures.
-    private const string ReferenceLogicVersion = "2026-07-21-ragdoll-visual-v2";
+    private const string ReferenceLogicVersion = "2026-12-16-creature-attack-links";
     private const string MainTextureProperty = "_MainTex";
     private const string RagdollCloneSuffix = "_CreatureManagerRagdoll";
     private static readonly object Sync = new();
@@ -556,52 +556,43 @@ internal static class CreatureDomainManager
         }
     }
 
-    internal static bool TryWriteReferenceConfigurationFile(out string path, out string error)
+    internal static bool TryWriteReferenceConfigurationFile(string scope, out string path, out string error)
     {
-        path = ReferenceConfigurationPath;
-        return TryWriteGeneratedFile(path, CreatureReferenceWriter.BuildReferenceYaml, "creature reference YAML", out error);
+        if (scope == "levelvisual")
+        {
+            CreatureAssetOwnerCatalog.RefreshMappings();
+            path = LevelVisualReferenceConfigurationPath;
+            return TryWriteGeneratedFile(path, CreatureReferenceWriter.BuildLevelVisualReferenceYaml, "level visual reference YAML", out error);
+        }
+
+        // Manual rewrites must use the same pre-override data as automatic exports.
+        // Live prefabs may already include local edits or a synchronized server bundle.
+        ReferenceFileSnapshot? snapshot = CapturedReferenceFiles;
+        if (snapshot == null)
+        {
+            path = "";
+            error = "No pre-override reference is available. Load a local world or run the command on the host. No file was changed.";
+            return false;
+        }
+
+        string content;
+        (path, content) = scope switch
+        {
+            "creature" => (ReferenceConfigurationPath, snapshot.CreatureYaml),
+            "ai" => (AiReferenceConfigurationPath, snapshot.AiYaml),
+            "attack" => (AttackReferenceConfigurationPath, snapshot.AttackYaml),
+            "loadout" => (CreatureLoadoutReferenceConfigurationPath, snapshot.CreatureLoadout),
+            "projectile" => (ProjectileReferenceConfigurationPath, snapshot.ProjectileYaml),
+            "texture" => (TextureReferenceConfigurationPath, snapshot.TextureReference),
+            _ => throw new ArgumentOutOfRangeException(nameof(scope))
+        };
+        return TryWriteGeneratedFile(path, () => content, scope + " reference", out error);
     }
 
     internal static bool TryWriteFullScaffoldConfigurationFile(out string path, out string error)
     {
         path = FullScaffoldConfigurationPath;
         return TryWriteGeneratedFile(path, CreatureReferenceWriter.BuildFullScaffoldYaml, "creature full scaffold YAML", out error);
-    }
-
-    internal static bool TryWriteAttackReferenceConfigurationFile(out string path, out string error)
-    {
-        path = AttackReferenceConfigurationPath;
-        return TryWriteGeneratedFile(path, () => CreatureReferenceWriter.BuildAttackReferenceYaml(CreaturePrefabRegistry.GetAttackPrefabs()), "attack reference YAML", out error);
-    }
-
-    internal static bool TryWriteAiReferenceConfigurationFile(out string path, out string error)
-    {
-        path = AiReferenceConfigurationPath;
-        return TryWriteGeneratedFile(path, CreatureReferenceWriter.BuildAiReferenceYaml, "AI reference YAML", out error);
-    }
-
-    internal static bool TryWriteTextureReferenceConfigurationFile(out string path, out string error)
-    {
-        path = TextureReferenceConfigurationPath;
-        return TryWriteGeneratedFile(path, CreatureTextureRegistry.BuildTextureReferenceText, "texture reference", out error);
-    }
-
-    internal static bool TryWriteLevelVisualReferenceConfigurationFile(out string path, out string error)
-    {
-        path = LevelVisualReferenceConfigurationPath;
-        return TryWriteGeneratedFile(path, CreatureReferenceWriter.BuildLevelVisualReferenceYaml, "level visual reference YAML", out error);
-    }
-
-    internal static bool TryWriteCreatureLoadoutReferenceConfigurationFile(out string path, out string error)
-    {
-        path = CreatureLoadoutReferenceConfigurationPath;
-        return TryWriteGeneratedFile(path, () => CreatureReferenceWriter.BuildCreatureLoadoutReferenceText(CreaturePrefabRegistry.GetItemPrefabs()), "creature loadout reference", out error);
-    }
-
-    internal static bool TryWriteProjectileReferenceConfigurationFile(out string path, out string error)
-    {
-        path = ProjectileReferenceConfigurationPath;
-        return TryWriteGeneratedFile(path, () => CreatureReferenceWriter.BuildProjectileReferenceYaml(CreaturePrefabRegistry.GetAttackPrefabs(), CreaturePrefabRegistry.GetItemPrefabs()), "projectile reference YAML", out error);
     }
 
     private static bool TryWriteGeneratedFile(string path, Func<string> buildContent, string label, out string error)
@@ -686,10 +677,12 @@ internal static class CreatureDomainManager
         try
         {
             CreatureAssetOwnerCatalog.RefreshMappings();
-            string creatureYaml = CreatureReferenceWriter.BuildReferenceYaml();
+            var usage = new CreaturePrefabRegistry.AttackUsage();
+            List<GameObject> creatures = CreaturePrefabRegistry.GetCreaturePrefabs();
+            List<GameObject> attacks = CreaturePrefabRegistry.GetAttackPrefabs(creatures, usage);
+            string creatureYaml = CreatureReferenceWriter.BuildReferenceYaml(creatures, usage);
             string aiYaml = CreatureReferenceWriter.BuildAiReferenceYaml();
-            List<GameObject> attacks = CreaturePrefabRegistry.GetAttackPrefabs();
-            string attackYaml = CreatureReferenceWriter.BuildAttackReferenceYaml(attacks);
+            string attackYaml = CreatureReferenceWriter.BuildAttackReferenceYaml(attacks, usage);
             List<GameObject> items = CreaturePrefabRegistry.GetItemPrefabs();
             string creatureLoadoutReference = CreatureReferenceWriter.BuildCreatureLoadoutReferenceText(items);
             string projectileReference = CreatureReferenceWriter.BuildProjectileReferenceYaml(attacks, items);
@@ -1107,7 +1100,13 @@ internal static class CreatureDomainManager
 
         foreach (CreatureDefinition definition in snapshot.Creatures)
         {
+            definition.AttackPrefabs = null;
             definition.AvailableAttackAnimations = null;
+        }
+
+        foreach (AttackDefinition definition in snapshot.Attacks)
+        {
+            definition.UsedByCreatures = null;
         }
     }
 
@@ -1232,6 +1231,9 @@ internal static class CreatureDomainManager
         {
             return false;
         }
+
+        // A disk reload can reach the first apply before the normal database refresh.
+        CaptureReferenceConfigurationFilesIfNeeded();
 
         List<AiDefinition> aiDefinitions = snapshot.Ai.ToList();
         List<AttackDefinition> attackDefinitions = snapshot.Attacks.ToList();
@@ -5341,26 +5343,30 @@ internal static class CreatureDomainManager
     {
         StringBuilder builder = new();
         builder.AppendLine("# CreatureManager modifier defaults v2");
-        builder.AppendLine("# Automatic combat modifier rolls. Full and ExceptLevel use these rules; Off disables them.");
-        builder.AppendLine("# Ordinary targets: Global (or Boss for regular bosses), biome, group, prefab. More specific rules override individual values.");
-        builder.AppendLine("# Regular bosses skip Global and shared biome rules. A nested biome restricts its parent target.");
-        builder.AppendLine("# Enforcer leaders: ordinary rules, then Enforcer, biome.enforcer, group.enforcer, prefab.enforcer, prefab.biome.enforcer.");
-        builder.AppendLine("# Use enforcer last: Troll: { BlackForest: { enforcer: { modifiers: { staggering: 15 } } } }.");
-        builder.AppendLine("# Minions use ordinary rules. Only modifier.yml supplies effect rules, including for Enforcer leaders.");
-        builder.AppendLine("# Omit modifiers or use {} to inherit; [] clears lower layers. A zero chance excludes just that effect.");
-        builder.AppendLine("# Tuples start with chance%; omitted trailing values inherit. toxicDeath is an alias for toxicAura; obsolete radius/effect values are ignored.");
-        builder.AppendLine("# Fire, Frost and Lightning convert 50% of blunt, slash, pierce, fire, frost and lightning damage, and 25% of poison and spirit.");
-        builder.AppendLine("# Active elements split the converted damage equally. Each bonus uses the original amounts, counting poison and spirit at half value.");
-        builder.AppendLine("# Resistance and immunity apply to the resulting damage types after conversion.");
-        builder.AppendLine("# Blink has built-in departure and arrival effects. The old fourth value is ignored. The cfg controls the maximum number of effects.");
-        builder.AppendLine("# Max1-Max4 roll once per group. Max5-Max8 let each successful group roll a second distinct effect. First picks take priority.");
-        builder.AppendLine("# Automatic rolls never combine Blinding and Disorienting on the same creature.");
-        builder.AppendLine("# On-hit Afflictions roll independently on each damaging hit. The first value is the creature roll weight.");
-        builder.AppendLine("# The last two values are procChance (0-1, default 0.5) and duration in seconds. A successful roll refreshes the effect.");
-        builder.AppendLine("# Toxic Aura applies its own periodic poison.");
+        builder.AppendLine("# Set Enable Level System to Full or ExceptLevel to use these rules. Off disables modifiers.");
+        builder.AppendLine("#");
+        builder.AppendLine("# Rules and inheritance (lowest to highest priority)");
+        builder.AppendLine("# Ordinary creatures and minions use Global -> biome -> creature group -> prefab.");
+        builder.AppendLine("# Regular bosses use Boss -> creature group -> prefab. They skip Global and shared biome rules.");
+        builder.AppendLine("# Enforcer leaders start with ordinary rules, then apply Enforcer -> biome.enforcer -> group.enforcer -> prefab.enforcer.");
+        builder.AppendLine("# Nested biome rules override their parent in that biome. Put enforcer last, as in Troll.BlackForest.enforcer.modifiers.");
+        builder.AppendLine("# Omit modifiers or use {} to inherit. Use [] to clear inherited effects or set one effect's chance to 0 to exclude it.");
+        builder.AppendLine("#");
+        builder.AppendLine("# Modifier selection");
+        builder.AppendLine("# Set the maximum under 2 - Levels in the cfg (default Max4). Creatures can roll fewer effects.");
+        builder.AppendLine("# Offense, Defense, Affliction and Special each roll from their own eligible effects. Missed groups get no retries.");
+        builder.AppendLine("# When the group total is 100 or less, each chance is a percentage. The remainder gives no effect.");
+        builder.AppendLine("# Above 100, chances act as relative weights. Ten eligible effects at 20 each give 20/200 = 10% each.");
+        builder.AppendLine("# Max1-Max4 roll once per group. If too many groups succeed, the game keeps a random subset.");
+        builder.AppendLine("# Max5-Max8 keep the first picks. Each successful group rolls once more among its remaining eligible effects.");
+        builder.AppendLine("# If the extra picks exceed the remaining slots, the game chooses randomly among those extras.");
+        builder.AppendLine("#");
+        builder.AppendLine("# Tuple format");
+        builder.AppendLine("# The first value (chance, 0-100) controls selection. Omit trailing values to inherit them.");
+        builder.AppendLine("# On-hit Afflictions end with procChance (0-1 per damaging hit) and duration in seconds. Success refreshes the timer.");
         builder.AppendLine();
         builder.AppendLine("Global:");
-        AppendTemplateLine(builder, 1, "modifierDistanceScaling: [0.03, 1000, 8] # chanceStep, stepMeters, maxSteps; applies before Enforcer overrides.");
+        AppendTemplateLine(builder, 1, "modifierDistanceScaling: [0.03, 1000, 8] # chanceStep, stepMeters, maxSteps (before Enforcer overrides)");
         AppendDefaultModifierTable(builder, "5", "0.01", bossOrEnforcer: false, soulboundCooldown: 10, necromancerMaxRaises: 5, voidcaller: "25, 1, 3, 8");
         builder.AppendLine();
         builder.AppendLine("Boss:");
@@ -5398,51 +5404,56 @@ internal static class CreatureDomainManager
         string blamerChance = bossOrEnforcer ? "0" : chance;
         string blamerKarmaPerSecond = bossOrEnforcer ? "1" : "0.5";
         string blamerMaxKarmaGain = bossOrEnforcer ? "60" : "45";
-        AppendIndented(builder, 1, "modifiers:                           # Each roll uses the remaining eligible weights. Totals below 100 allow no pick.");
-        AppendIndented(builder, 2, "# Offense: Enraged to Attack Speed");
-        AppendIndented(builder, 2, $"enraged: {chance}, 0.15                 # chance%, damageBonus (blunt, slash, pierce after conversion)");
-        AppendIndented(builder, 2, $"overwhelming: {chance}, 0.4              # chance%, maximum outgoing damage bonus at low health (0-1)");
-        AppendIndented(builder, 2, $"fire: {chance}, 0.2                     # chance%, addedFireDamage");
-        AppendIndented(builder, 2, $"frost: {chance}, 0.1                    # chance%, addedFrostDamage");
-        AppendIndented(builder, 2, $"lightning: {chance}, 0.1                # chance%, addedLightningDamage");
-        AppendIndented(builder, 2, $"spirit: {chance}, 0.05                  # chance%, addedSpiritDoT");
-        AppendIndented(builder, 2, $"armorPiercing: {chance}, 0.3            # chance%, ignoredPlayerArmor");
-        AppendIndented(builder, 2, $"staggering: {chance}, 0.6               # chance%, staggerBonus");
-        AppendIndented(builder, 2, $"undodgeable: {chance}, 0.25             # chance%, damageReduction");
-        AppendIndented(builder, 2, $"attackSpeed: {chance}, 0.3            # chance%, attackSpeedBonus");
-        AppendIndented(builder, 2, "# Defense: Armored to Soulbound");
-        AppendIndented(builder, 2, $"armored: {chance}, 0.3                 # chance%, damageReduction (blunt, slash, pierce, chop, pickaxe)");
-        AppendIndented(builder, 2, $"defiant: {chance}, 0.6                   # chance%, maximum damage reduction at low health (0-0.9)");
-        AppendIndented(builder, 2, $"deathward: {chance}, 0.2, 10, 3         # chance%, restoredHealth, cooldownSeconds, maxActivations");
-        AppendIndented(builder, 2, $"regenerating: {chance}, {regenerationPerSecond}, 20      # chance%, maxHealthRatioPerSecond, healthPerSecondCap (0 = unlimited)");
-        AppendIndented(builder, 2, $"reflection: {chance}, 0.1, 0.5, 25     # chance%, actualMeleeDamageReflected, procChance, damageCap per activation (0 = unlimited)");
-        AppendIndented(builder, 2, $"vortex: {chance}, 0.5                  # chance%, projectileIgnoreProc");
-        AppendIndented(builder, 2, $"adaptive: {chance}, 0.5                # chance%, rememberedElementReduction (fire, frost, lightning, poison, spirit)");
-        AppendIndented(builder, 2, $"unflinching: {chance}                    # chance%");
-        AppendIndented(builder, 2, $"chameleon: {chance}, 10                  # chance%, immunitySwitchSeconds");
-        AppendIndented(builder, 2, $"soulbound: {chance}, 24, 3, {soulboundCooldown}             # chance%, radius (0-64 m, exclusive of 0), maxLinks (1-8), reconnectSeconds (1-3600)");
-        AppendIndented(builder, 2, "# Affliction: Exposed to ToxicAura");
-        AppendIndented(builder, 2, $"exposed: {chance}, 0.2, 0.5, {CreatureModifierManager.ExposedDefaultDuration}          # chance%, damageTaken, procChance, duration");
-        AppendIndented(builder, 2, $"weakened: {chance}, 0.2, 0.5, {CreatureModifierManager.WeakenedDefaultDuration}         # chance%, outgoingDamageReduction, procChance, duration");
-        AppendIndented(builder, 2, $"withered: {chance}, 0.5, 0.5, {CreatureModifierManager.WitheredDefaultDuration}        # chance%, healingReduction, procChance, duration");
-        AppendIndented(builder, 2, $"crippling: {chance}, 0.5, 0.5, 0.5, {CreatureModifierManager.CripplingDefaultDuration}  # chance%, moveReduction, jumpReduction, procChance, duration");
-        AppendIndented(builder, 2, $"disruptive: {chance}, 0.5, 1, 0.5, {CreatureModifierManager.DisruptiveDefaultDuration}  # chance%, staminaCostIncrease, eitrCostIncrease, procChance, duration");
-        AppendIndented(builder, 2, $"adrenalineDrain: {chance}, 0.5, 0.5, 0.5, {CreatureModifierManager.AdrenalineDrainDefaultDuration} # chance%, currentAdrenalineRemoved, adrenalineGainReduction, procChance, duration");
-        AppendIndented(builder, 2, $"corrosive: {chance}, 0.5, 0.01, 0.5, {CreatureModifierManager.CorrosiveDefaultDuration}    # chance%, durabilityLossBonus, corrosionPerSecond (lowest durability ratio), procChance, duration");
-        AppendIndented(builder, 2, $"disorienting: {chance}, 0.5, {CreatureModifierManager.DisorientingDefaultDuration}            # chance%, procChance, duration");
-        AppendIndented(builder, 2, $"blinding: {chance}, 4, 0.5, {CreatureModifierManager.BlindingDefaultDuration}            # chance%, visibilityMeters (1-64), procChance, duration");
-        AppendIndented(builder, 2, $"toxicAura: {chance}, 0.1             # chance%, maxHealthPoison per application; every 1s, body radius + 3m");
-        AppendIndented(builder, 2, "# Special: Swift to Blamer");
-        AppendIndented(builder, 2, $"swift: {chance}, 0.4                  # chance%, movementSpeedBonus");
-        AppendIndented(builder, 2, $"homing: {chance}, 0.5        # chance%, strongHomingChance (0-1, first volley only)");
-        AppendIndented(builder, 2, $"vampiric: {chance}, 1.0               # chance%, healingRatio (1 = 100% of direct HP loss + resistance-adjusted fire/poison on hit)");
-        AppendIndented(builder, 2, $"reaping: {chance}, 0.05, 20, 0.1, 2, 0.01, 0.2, 0.05, 0.5 # chance%, heal/base, healMaxActivations, maxHealth/base, maxHealthCap, damagePerKill, damageCap, scalePerKill, scaleCap");
-        AppendIndented(builder, 2, $"blink: {chance}, 6, 16             # chance%, cooldown, maxRange; built-in Blink effects");
-        AppendIndented(builder, 2, $"omen: {chance}, 0.5                  # chance%, forcedEnforcerChance");
-        AppendIndented(builder, 2, $"juggernaut: {chance}, 150, 5           # chance%, minimumPushForce, cooldownSeconds");
-        AppendIndented(builder, 2, $"voidcaller: {chance}, {voidcaller}  # chance%, cooldownSeconds (1-3600), castSeconds (0.5-30), radius (1-8m), outdoor dropHeight (>0-32m)");
-        AppendIndented(builder, 2, $"necromancer: {chance}, 3, {necromancerMaxRaises}           # chance%, channelSeconds, maxRaises per caster lifetime");
-        AppendIndented(builder, 2, $"blamer: {blamerChance}, {blamerKarmaPerSecond}, {blamerMaxKarmaGain}, 0.75           # chance%, karmaPerSecond, maxKarmaGain (0 = unlimited), fleeHealthRatio");
+        void Entry(string tuple, string fields) => AppendIndented(builder, 2, $"{tuple,-36} # {fields}");
+
+        AppendIndented(builder, 1, "modifiers:");
+        AppendIndented(builder, 2, "# Offense");
+        Entry($"enraged: {chance}, 0.15", "chance, damageBonus (blunt, slash and pierce after conversion)");
+        Entry($"overwhelming: {chance}, 0.4", "chance, maxDamageBonus at low health (0-1)");
+        AppendIndented(builder, 2, "# Fire, Frost and Lightning share converted damage. Bonuses count poison and spirit at half value.");
+        Entry($"fire: {chance}, 0.2", "chance, addedFireDamage (0.2 = 20% bonus before resistance)");
+        Entry($"frost: {chance}, 0.1", "chance, addedFrostDamage");
+        Entry($"lightning: {chance}, 0.1", "chance, addedLightningDamage");
+        Entry($"spirit: {chance}, 0.05", "chance, addedSpiritDamage over time");
+        Entry($"armorPiercing: {chance}, 0.3", "chance, fraction of player body armor ignored");
+        Entry($"staggering: {chance}, 0.6", "chance, staggerBonus");
+        Entry($"undodgeable: {chance}, 0.25", "chance, damageReduction");
+        Entry($"attackSpeed: {chance}, 0.3", "chance, attackSpeedBonus");
+        AppendIndented(builder, 2, "# Defense");
+        Entry($"armored: {chance}, 0.3", "chance, damageReduction (blunt, slash, pierce, chop and pickaxe)");
+        Entry($"defiant: {chance}, 0.6", "chance, maxDamageReduction at low health (0-0.9)");
+        Entry($"deathward: {chance}, 0.2, 10, 3", "chance, restoredHealthRatio, cooldownSeconds, maxActivations");
+        Entry($"regenerating: {chance}, {regenerationPerSecond}, 20", "chance, maxHealthRatioPerSecond, healthPerSecondCap (0 = unlimited)");
+        Entry($"reflection: {chance}, 0.1, 0.5, 25", "chance, actualMeleeDamageReflected, procChance, damageCap per hit (0 = unlimited)");
+        Entry($"vortex: {chance}, 0.5", "chance, projectileIgnoreChance (0-1)");
+        Entry($"adaptive: {chance}, 0.5", "chance, rememberedElementReduction (fire, frost, lightning, poison or spirit)");
+        Entry($"unflinching: {chance}", "chance");
+        Entry($"chameleon: {chance}, 10", "chance, immunitySwitchSeconds");
+        Entry($"soulbound: {chance}, 24, 3, {soulboundCooldown}", "chance, radiusMeters (>0 to 64), maxLinks (1-8), reconnectSeconds (1-3600)");
+        AppendIndented(builder, 2, "# Affliction");
+        Entry($"exposed: {chance}, 0.2, 0.5, {CreatureModifierManager.ExposedDefaultDuration}", "chance, damageTakenIncrease, procChance, duration");
+        Entry($"weakened: {chance}, 0.2, 0.5, {CreatureModifierManager.WeakenedDefaultDuration}", "chance, outgoingDamageReduction, procChance, duration");
+        Entry($"withered: {chance}, 0.5, 0.5, {CreatureModifierManager.WitheredDefaultDuration}", "chance, healingReduction, procChance, duration");
+        Entry($"crippling: {chance}, 0.5, 0.5, 0.5, {CreatureModifierManager.CripplingDefaultDuration}", "chance, moveReduction, jumpReduction, procChance, duration");
+        Entry($"disruptive: {chance}, 0.5, 1, 0.5, {CreatureModifierManager.DisruptiveDefaultDuration}", "chance, staminaCostIncrease, eitrCostIncrease, procChance, duration");
+        Entry($"adrenalineDrain: {chance}, 0.5, 0.5, 0.5, {CreatureModifierManager.AdrenalineDrainDefaultDuration}", "chance, currentAdrenalineRemoved, adrenalineGainReduction, procChance, duration");
+        Entry($"corrosive: {chance}, 0.5, 0.01, 0.5, {CreatureModifierManager.CorrosiveDefaultDuration}", "chance, durabilityLossBonus, corrosionPerSecond (lowest durability ratio), procChance, duration");
+        AppendIndented(builder, 2, "# Automatic rolls can give either Disorienting or Blinding, never both.");
+        Entry($"disorienting: {chance}, 0.5, {CreatureModifierManager.DisorientingDefaultDuration}", "chance, procChance, duration");
+        Entry($"blinding: {chance}, 4, 0.5, {CreatureModifierManager.BlindingDefaultDuration}", "chance, visibilityMeters (1-64), procChance, duration");
+        Entry($"toxicAura: {chance}, 0.1", "chance, fraction of player max HP as poison (applied every 1 s within body radius + 3 m)");
+        AppendIndented(builder, 2, "# Special");
+        Entry($"swift: {chance}, 0.4", "chance, movementSpeedBonus");
+        AppendIndented(builder, 2, "# Homing requires a suitable projectile attack and cannot roll alongside Undodgeable.");
+        Entry($"homing: {chance}, 0.5", "chance, strongHomingChance (0-1, first volley only)");
+        Entry($"vampiric: {chance}, 1.0", "chance, healingRatio (direct HP loss plus fire and poison after resistance)");
+        Entry($"reaping: {chance}, 0.05, 20, 0.1, 2, 0.01, 0.2, 0.05, 0.5", "chance, healPerKill, healMaxActivations, maxHealthPerKill, maxHealthCap, damagePerKill, damageCap, scalePerKill, scaleCap");
+        Entry($"blink: {chance}, 6, 16", "chance, cooldownSeconds, maxRangeMeters (built-in effects)");
+        Entry($"omen: {chance}, 0.5", "chance, forcedEnforcerChance");
+        Entry($"juggernaut: {chance}, 150, 5", "chance, minimumPushForce, cooldownSeconds");
+        Entry($"voidcaller: {chance}, {voidcaller}", "chance, cooldownSeconds (1-3600), castSeconds (0.5-30), radiusMeters (1-8), outdoorDropHeightMeters (>0 to 32)");
+        Entry($"necromancer: {chance}, 3, {necromancerMaxRaises}", "chance, channelSeconds, maxRaises per caster lifetime");
+        Entry($"blamer: {blamerChance}, {blamerKarmaPerSecond}, {blamerMaxKarmaGain}, 0.75", "chance, karmaPerSecond, maxKarmaGain (0 = unlimited), fleeHealthRatio");
     }
 
     private static string BuildDefaultOverrideYaml()
@@ -5450,6 +5461,7 @@ internal static class CreatureDomainManager
         StringBuilder builder = new();
         AppendTemplateComment(builder, "CreatureManager creature configuration.");
         AppendTemplateComment(builder, "Copy entries from creatures.reference.yml, or run cm:full creature to generate creatures.full.yml for exhaustive field examples.");
+        AppendTemplateComment(builder, "attackPrefabs is a lookup list for attacks.reference.yml. Change the humanoid loadout to assign attacks.");
         AppendTemplateComment(builder, "Loaded files: creatures.yml, creatures.yaml, creatures_*.yml, creatures_*.yaml.");
         AppendTemplateComment(builder, "Hot reload updates templates used by later creature instances; already loaded creature GameObjects are not rebuilt.");
         AppendTemplateComment(builder, "A persistent creature instantiated again after zone unload uses the current template. Changing clonedFrom for an existing clone requires a restart.");
@@ -5587,6 +5599,7 @@ internal static class CreatureDomainManager
         StringBuilder builder = new();
         AppendTemplateComment(builder, "CreatureManager attack configuration.");
         AppendTemplateComment(builder, "Copy entries from attacks.reference.yml and use the schema below for optional fields.");
+        AppendTemplateComment(builder, "usedByCreatures identifies attacks shared by two or more creature prefabs. This field is informational only.");
         AppendTemplateComment(builder, "Loaded files: attacks.yml, attacks.yaml, attacks_*.yml, attacks_*.yaml.");
         AppendTemplateComment(builder, "Hot reload updates attack item templates used by later creature instances; loaded creatures keep their equipped attack data.");
         AppendTemplateComment(builder, "Omitted fields keep the current attack prefab value. The schema below is commented out and safe to leave in the file.");

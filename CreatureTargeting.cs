@@ -10,6 +10,7 @@ namespace CreatureManager;
 internal static class CreatureTargeting
 {
     private const float CloseRange = 8f;
+    private const float MaxHoldSeconds = 15f;
     private static readonly Dictionary<Character, TargetState> States = new();
     private static readonly HashSet<int> AdditionalPrefabHashes = new();
     private static readonly Func<BaseAI, Vector3, bool> HavePath =
@@ -37,9 +38,7 @@ internal static class CreatureTargeting
             return vanillaTarget;
         }
 
-        Character current = ai.GetTargetCreature();
-        if (view == null || !view.IsValid() || !view.IsOwner() || creature.IsDead() || creature.IsTamed() ||
-            !ai.IsAlerted() || current == null || current.IsDead() || !BaseAI.IsEnemy(creature, current))
+        if (view == null || !view.IsValid() || !view.IsOwner() || creature.IsDead() || creature.IsTamed() || !ai.IsAlerted())
         {
             States.Remove(creature);
             return vanillaTarget;
@@ -54,29 +53,41 @@ internal static class CreatureTargeting
             return vanillaTarget;
         }
 
+        Character current = ai.GetTargetCreature();
         float now = Time.time;
-        long owner = zdo.GetOwner();
-        if (!States.TryGetValue(creature, out TargetState state) || !ReferenceEquals(state.Zdo, zdo) ||
-            state.Owner != owner || state.OwnerRevision != zdo.OwnerRevision)
+        States.TryGetValue(creature, out TargetState? state);
+        if (state != null && !MatchesOwner(state, zdo))
+        {
+            States.Remove(creature);
+            state = null;
+        }
+
+        if (current == null || current.IsDead() || !BaseAI.IsEnemy(creature, current))
+        {
+            if (state?.HeldPlayer is not null) ReleaseHold(state, now);
+            return vanillaTarget;
+        }
+
+        if (state == null)
         {
             States[creature] = new TargetState
             {
-                Zdo = zdo, Owner = owner, OwnerRevision = zdo.OwnerRevision,
+                Zdo = zdo, Owner = zdo.GetOwner(), OwnerRevision = zdo.OwnerRevision,
                 NextAttempt = now + CreatureManagerPlugin.PlayerTargetSwitchInterval.Value
             };
             return vanillaTarget;
         }
 
-        if (state.HeldPlayer != null)
+        if (state.HeldPlayer is { } held)
         {
             // Never restore a target that vanilla or another mod already cleared/replaced.
-            if (state.HeldPlayer == current && now < state.HoldUntil &&
-                CanSelect(ai, creature, state.HeldPlayer) && HasPath(ai, state.HeldPlayer))
+            if (held == current && now < state.HoldUntil &&
+                CanSelect(ai, creature, held) && HasPath(ai, held))
             {
-                return state.HeldPlayer;
+                return held;
             }
 
-            state.HeldPlayer = null;
+            ReleaseHold(state, now);
         }
 
         if (now < state.NextAttempt)
@@ -114,8 +125,27 @@ internal static class CreatureTargeting
         // Only the selected player's path is queried, not a path for every candidate.
         if (selected == null || !HasPath(ai, selected)) return vanillaTarget;
         state.HeldPlayer = selected;
-        state.HoldUntil = now + CreatureManagerPlugin.PlayerTargetHoldDuration.Value;
+        state.HoldUntil = now + MaxHoldSeconds;
         return selected;
+    }
+
+    private static bool MatchesOwner(TargetState state, ZDO zdo) =>
+        ReferenceEquals(state.Zdo, zdo) && state.Owner == zdo.GetOwner() && state.OwnerRevision == zdo.OwnerRevision;
+
+    internal static void OnAttackStarted(Character creature, ZNetView view, Player target)
+    {
+        if (States.Count == 0 || creature == null || !States.TryGetValue(creature, out TargetState state) ||
+            !ReferenceEquals(state.HeldPlayer, target) || view == null || !view.IsValid() || !view.IsOwner() ||
+            !MatchesOwner(state, view.GetZDO())) return;
+
+        ReleaseHold(state, Time.time);
+    }
+
+    private static void ReleaseHold(TargetState state, float now)
+    {
+        state.HeldPlayer = null;
+        // A late search or attack must not extend the deadline or restart an expired cooldown.
+        state.NextAttempt = Mathf.Min(now, state.HoldUntil) + CreatureManagerPlugin.PlayerTargetSwitchInterval.Value;
     }
 
     private static bool CanSelect(MonsterAI ai, Character creature, Player player)

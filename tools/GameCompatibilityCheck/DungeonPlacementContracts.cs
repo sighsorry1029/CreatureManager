@@ -138,22 +138,24 @@ internal static class DungeonPlacementContracts
                 File.WriteAllText(path, "[3 - Karma]\nKeep = other\n" + (legacy == "" ? "" : key + " = " + legacy + "\n") +
                     "[5 - Modifiers]\nBlink Alert Grace Period (s) = 0\nReflection Damage Cap = 25\n" +
                     "[6 - Loot]\nChance For Additional Loot Per Star For Bosses = 67\n" +
-                    "[7 - AI]\nPlayer Target Switching = On\nPlayer Target Switch Chance (%) = 80\n" +
-                    "[6 - AI]\nPlayer Target Switch Chance (%) = 35\n" +
+                    "[7 - AI]\nPlayer Target Switching = On\nPlayer Target Switch Chance (%) = 80\nPlayer Target Hold Duration (s) = 8\n" +
+                    "[6 - AI]\nPlayer Target Switch Chance (%) = 35\nDistant Target Switch Chance Multiplier = 1\n" +
+                    (current == "" ? "" : "Player Target Hold Duration (s) = 5\n") +
                     (previous == "" ? "" : "[8 - Diagnostics]\n" + key + " = " + previous + "\n") +
                     (current == "" ? "" : "[7 - Diagnostics]\n" + key + " = " + current + "\n"));
                 var config = new ConfigFile(path, false) { SaveOnConfigSet = false };
                 plugin.GetMethod("MigrateConfigSections", All)!.Invoke(null, new object[] { config });
                 Require(config.Bind("5 - Loot", "Chance For Additional Loot Per Star For Bosses", 50).Value == 67 &&
                         config.Bind("6 - AI", "Player Target Switching", "Off").Value == "On" &&
-                        config.Bind("6 - AI", "Player Target Switch Chance (%)", 25).Value == 35,
+                        config.Bind("6 - AI", "Player Target Switch Chance (%)", 25).Value == 35 &&
+                        config.Bind("6 - AI", "Distant Target Switch Chance Multiplier", 2f).Value == 1f,
                     "renumbered sections preserve old values and prefer explicit new settings");
                 Require(config.Bind("7 - Diagnostics", key, "Off").Value == expected, "diagnostics prefer current then previous section");
                 config.Save();
                 string saved = File.ReadAllText(path);
                 Require(saved.Split(new[] { key + " =" }, StringSplitOptions.None).Length == 2 && saved.Contains("Keep = other") &&
                         !saved.Contains("[5 - Modifiers]") && !saved.Contains("[6 - Loot]") &&
-                        !saved.Contains("[7 - AI]") && !saved.Contains("[8 - Diagnostics]"),
+                        !saved.Contains("Player Target Hold Duration") && !saved.Contains("[7 - AI]") && !saved.Contains("[8 - Diagnostics]"),
                     "saved config drops retired settings and preserves other Karma settings");
             }
         }

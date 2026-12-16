@@ -110,6 +110,24 @@ internal static class CreatureManagerMonsterAITargetPatch
     }
 }
 
+[HarmonyPatch]
+internal static class CreatureManagerMonsterAIAttackPatch
+{
+    private static IEnumerable<MethodBase> TargetMethods()
+    {
+        MethodInfo? method = CreatureHarmonyTargetResolver.FindDeclared(typeof(MonsterAI), "DoAttack",
+            "player target release on attack", new[] { typeof(Character), typeof(bool) });
+        if (method != null && method.ReturnType == typeof(bool)) yield return method;
+    }
+
+    private static void Postfix(Character ___m_character, ZNetView ___m_nview, Character? target, bool isFriend,
+        bool __result, bool __runOriginal)
+    {
+        if (__runOriginal && __result && !isFriend && target is Player player)
+            CreatureTargeting.OnAttackStarted(___m_character, ___m_nview, player);
+    }
+}
+
 [HarmonyPatch(typeof(FejdStartup), nameof(FejdStartup.Awake))]
 internal static class CreatureManagerFejdStartupAwakePatch
 {

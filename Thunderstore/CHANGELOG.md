@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.2
+
+**Update the server and all clients together.** Player Target Switching remains off by default.
+
+- **Target switching** now gives a creature up to 15 seconds to start its first attack against the selected player. A miss, block or dodge still counts. Losing the target or path can end the hold early. The switch cooldown starts when the hold ends, and normal targeting resumes.
+- Removed `Player Target Hold Duration (s)`. The default `Distant Target Switch Chance Multiplier` is now `2`. Existing configs keep their saved multiplier. Set it to `2` to use the new default.
+- **Find attacks by creature.** `creatures.reference.yml` lists possible `attackPrefabs` on one line. In `attacks.reference.yml`, `usedByCreatures` appears only when at least two distinct creature prefabs share an attack. Both lists are safe to copy into the matching configuration files.
+- **Reference files** capture data before CreatureManager applies YAML overrides. Running `cm:reference` for any of the six automatic references now restores that same snapshot. If the snapshot is unavailable, the command leaves the file untouched. Use `cm:full creature` to inspect the current creature configuration.
+- Updated the `modifier.yml` comments and user guide to explain group rolls, relative weights above 100, and how `Max1` through `Max8` affect selection. Modifier values and roll probabilities are unchanged.
+
 ## 1.4.1
 
 - **Toxic Aura** now surrounds the creature with drifting green mist, small bubbles and glowing spores. The particles follow its body and scale with its size. The ground ring is gone.

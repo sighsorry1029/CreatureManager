@@ -5,7 +5,7 @@ These eight files match the current default templates. On the first local world 
 | File | Contents |
 | --- | --- |
 | [levels.yml](levels.yml) | Level and stat defaults, mode guidance, and commented biome distributions for Easy, Normal, Hard, and VeryHard. |
-| [modifier.yml](modifier.yml) | Combat modifier chances, powers, distance scaling, and leader overrides by biome, group or prefab. |
+| [modifier.yml](modifier.yml) | Combat modifier chances, powers, distance scaling and Enforcer overrides. See [how modifier rolls work](../user-guide.md#how-modifier-rolls-work) for Fire examples and the Max1–Max8 limits. |
 | [karma.yml](karma.yml) | Karma gain/decay, outdoor and dungeon Enforcer candidates, bonuses, and loot. |
 | [factions.yml](factions.yml) | Default faction relationships and custom-faction examples. |
 | [creatures.yml](creatures.yml) | Commented creature override schema and examples. |

@@ -2,7 +2,7 @@
 
 Detailed configuration and usage notes. For the feature overview, images, and GIFs, see the [README](../README.md).
 
-**CreatureManager 1.3.14.** For the previous two-file layout, see the [1.3.13 guide](https://github.com/sighsorry1029/CreatureManager/blob/4cd9b55/docs/user-guide.md).
+For the two-file layout used before `modifier.yml`, see the [1.3.13 guide](https://github.com/sighsorry1029/CreatureManager/blob/4cd9b55/docs/user-guide.md).
 
 ## Contents
 
@@ -13,6 +13,9 @@ Detailed configuration and usage notes. For the feature overview, images, and GI
 - [Creatures, attacks, and AI](#creatures-attacks-and-ai)
 - [Levels and progression](#levels-and-progression)
 - [Combat modifiers](#combat-modifiers)
+  - [How modifier rolls work](#how-modifier-rolls-work)
+  - [Modifier rules and upgrades](#modifier-rules-and-upgrades)
+  - [Tuple syntax](#tuple-syntax)
 - [Star loot scaling](#star-loot-scaling)
 - [Karma and Enforcers](#karma-and-enforcers)
 - [Textures and ragdolls](#textures-and-ragdolls)
@@ -55,16 +58,27 @@ The creature, attack, projectile, AI, and level domains load both `.yml` and `.y
 
 | File | Contents |
 |---|---|
-| `creatures.reference.yml` | Compact loaded creature information. |
-| `creatures.full.yml` | Full creature scaffold generated on demand. |
-| `attacks.reference.yml` | Loaded monster attack prefab candidates. |
+| `creatures.reference.yml` | Compact creature stats and possible attack item names in `attackPrefabs`. |
+| `creatures.full.yml` | On-demand export of current creature settings, including equipment, random sets and animation names. |
+| `attacks.reference.yml` | Attack details and `usedByCreatures` for attacks shared by two or more distinct creature prefabs. |
 | `ai.reference.yml` | Loaded creature AI values and reusable source prefab names. |
 | `creatureLoadout.reference.txt` | Likely creature and NPC equipment prefabs. |
 | `projectile.reference.yml` | Projectile, AOE, and spawn-ability candidates, their supported override fields, and reference-only `usedByAttacks` metadata. |
 | `textures.reference.txt` | Loaded `Texture2D` names grouped by source. |
 | `levelVisual.reference.yml` | Vanilla `LevelEffects` profiles generated on demand. |
 
-References refresh automatically after Valheim's prefab databases are ready and only rewrite when their generated content changes. Treat them as discovery output rather than active configuration.
+When Valheim's prefab databases are ready, the host or dedicated server captures the six automatic references **before applying CreatureManager YAML**. They include prefabs from other loaded mods. Editing `creatures.yml` or `attacks.yml` and reloading the files leaves this snapshot intact.
+
+The corresponding `cm:reference` commands restore individual files from that snapshot. If no snapshot is available, the command leaves the file untouched. This can happen on a remote client. Run the command on the host or load a local world with the same mods. The separate `cm:full creature` command exports the current prefab settings, which can include your changes. The level visual reference is also generated on demand.
+
+### Find a creature's attacks
+
+1. Find the creature in `creatures.reference.yml`. Its `attackPrefabs` list combines possible attacks from `defaultItems`, `randomWeapon`, `randomItems` and `randomSets`. A particular spawn may use only some of them.
+2. Search for the attack name in `attacks.reference.yml`. For example, `troll_log_swing_h` is the horizontal log swing and `troll_log_swing_v` is the vertical swing.
+3. Check `usedByCreatures` before editing a shared attack. For example, `[Troll, Troll_sleeping]` means a change to the original attack affects both prefabs. Multiple slots on the same creature count once. Single-user attacks omit this field.
+4. Copy the fields you want to change into `attacks.yml`. To change just one creature's version of a shared attack, clone the attack with `clonedFrom` and assign the clone in that creature's `humanoid` loadout in `creatures.yml`.
+
+Both lookup lists are informational. Copying them into the matching active YAML is safe. Editing either list has no gameplay effect.
 
 ## Reload Behavior
 
@@ -88,14 +102,19 @@ The synchronized `6 - AI` settings add optional combat target switching, indepen
 | `Additional Target Switching Prefabs` | Empty |
 | `Player Target Switch Interval (s)` | `10` |
 | `Player Target Switch Chance (%)` | `25` |
-| `Distant Target Switch Chance Multiplier` | `1` (range `1`–`4`) |
-| `Player Target Hold Duration (s)` | `5` (range `0`–`30`) |
+| `Distant Target Switch Chance Multiplier` | `2` (range `1`–`4`) |
 
 `Off` uses normal targeting. `On` allows all eligible creatures to switch targets. `BossesEnforcersAndPrefabs` enables switching for bosses, CM Enforcers, and the exact prefab names in `Additional Target Switching Prefabs`. Leave the list empty for bosses and Enforcers only, or enter comma-separated names such as `Troll, Gjall`. Names are case-sensitive. An Enforcer minion qualifies if it is itself a boss or its prefab is listed.
 
-An eligible, alerted, untamed MonsterAI can choose a sensed, hostile player other than its current target, with a path check before switching. One player is sufficient when an animal is currently tanking. Attempts wait the configured interval and use normal target-search ticks. Valid selections are retained for the configured hold duration, released on the next search tick; attacks are not interrupted and normal pursuit abandonment remains active. Death, lost sensing or a blocked path can end a hold early. A hold duration of `0` disables holding; switching attempts still follow the configured interval. An active hold takes precedence over the switch interval, so it is not interrupted by another switching attempt. Failed rolls, missing candidates and unreachable selections consume the interval. Changing the mode, chance or timing clears pending attempts and holds. Editing the prefab list does the same in restricted mode.
+An alerted, untamed creature can switch to another hostile player it can sense and reach. A single player qualifies if the creature is currently attacking an animal. The first attempt waits for the configured interval and runs on the next normal target search.
 
-The base chance selects uniformly among all eligible alternatives. A multiplier above `1` adds a chance to select players more than 8 m from the creature and strictly farther away than its current target, measured in 3D. For example, at `25%` and `2`, each attempt has a 25% chance to select from all alternatives and another 25% chance to select only from the farther ones. If no player qualifies for the bonus, the creature keeps its normal AI choice for that roll. Total chance is capped at 100%.
+**The creature prioritizes the selected player until it starts its first attack against them or 15 seconds pass.** A missed, blocked or dodged attack counts. A failed start, an attack on a different target or a friendly action leaves the hold in place. Death, loss of sensing, a blocked path or normal pursuit abandonment can end it early. Normal targeting then resumes without interrupting attacks. The creature may keep attacking the same player.
+
+**The switch interval starts when the hold ends.** With the default 10-second interval, an attack started 7 seconds after switching allows another attempt at or after 17 seconds. If the hold times out, the earliest retry is 25 seconds after switching. Failed rolls, missing candidates and unreachable selections also start the interval. Changing the mode, chance, multiplier or interval clears pending attempts and holds. Editing the prefab list does the same in restricted mode.
+
+The default 25% chance selects uniformly among eligible alternatives. The default multiplier of `2` adds another 25% chance to select only players more than 8 m from the creature and strictly farther away than its current target, measured in 3D. If nobody qualifies for the bonus, the creature keeps its normal AI choice for that roll. The total chance is capped at 100%. Set the multiplier to `1` to disable the bonus.
+
+Existing configs keep their saved multiplier. The former `Player Target Hold Duration (s)` setting is removed on startup.
 
 Tamed creatures and FrozenKing phase 2 are excluded. This feature does not identify ranged attackers or override ability-specific targeting (such as independently targeted meteors). Decisions run only on the creature's network owner, including in dedicated-server games.
 
@@ -177,9 +196,37 @@ Merge these fields into any existing target. Each field checks the prefab's role
 
 ## Combat Modifiers
 
-`Global Modifiers`, `Boss Modifiers`, and `Enforcer Modifiers` in `2 - Levels` independently accept `Off` or `Max1` through `Max8` (default: `Max4`). At `Max1`–`Max4`, each group rolls once and surplus winners are trimmed at random. At `Max5`–`Max8`, each successful group gets one more roll using the remaining eligible effects and their original weights. First picks are kept. If the extra picks exceed the available slots, the game chooses randomly among them. A roll can yield fewer effects than the limit. Existing, inherited and explicitly forced modifiers keep their assignments. Off disables effects and icons without deleting stored values.
+Set the limits for `Global Modifiers`, `Boss Modifiers` and `Enforcer Modifiers` separately under `2 - Levels` in the cfg. Each defaults to `Max4` and accepts `Off` or `Max1` through `Max8`. Configure individual chances and powers in [`modifier.yml`](defaults/modifier.yml). Both `Full` and `ExceptLevel` use these rules.
 
-Configure modifier chances and powers in `modifier.yml`. The [README showcase](../README.md#combat-modifiers) and in-game Compendium describe all 40 effects.
+### How modifier rolls work
+
+**With `Max4`, each creature can get up to one modifier from each of four groups.** Offense, Defense, Affliction and Special each roll once using only their own eligible effects. If Offense misses and the other three groups succeed, the creature gets three modifiers. No group rolls again to fill the gap.
+
+For each roll, add up the first numbers (`chance`) of the eligible effects in that group. At a total of 100 or less, each number is a percentage and any remainder is the chance of getting nothing. Above 100, the group always picks one effect and each number becomes a relative weight.
+
+For example, assume all ten Offense effects are eligible, with no other adjustments and `Max4` selected.
+
+| Offense settings | Group total | Fire | Another Offense effect | No Offense effect |
+| --- | ---: | ---: | ---: | ---: |
+| Global defaults, 5 each | 50 | 5% | 45% | 50% |
+| Boss or Enforcer defaults, 10 each | 100 | 10% | 90% | 0% |
+| Custom, 20 each | 200 | 10% | 90% | 0% |
+
+In the last row, Fire gets `20 / 200 = 10%`. Even `fire: 100` shares the roll with other eligible effects. To guarantee Fire with `Max4`, set its chance to 100 and the other Offense chances to 0.
+
+| Limit | What happens after the first roll in each group |
+| --- | --- |
+| `Max1`–`Max3` | If too many groups succeed, the game randomly keeps as many picks as the limit allows. |
+| `Max4` | Keep every successful pick. |
+| `Max5`–`Max8` | Keep all first picks. Each successful group gets one more roll for a different effect. If too many extra picks succeed, the game randomly chooses which extras to keep. |
+
+The second roll uses the original weights of the remaining eligible effects. With `Max8` and the Global defaults, suppose Fire wins the first roll and all nine other Offense effects remain eligible. Their weights total 45, so the second Offense roll has a 45% chance to add another effect.
+
+Eligibility depends on the creature and earlier picks. For example, Homing needs a suitable projectile attack and cannot roll alongside Undodgeable. Blinding and Disorienting also exclude each other. Changes to the limit preserve existing, inherited and explicitly assigned modifiers. `Off` disables effects and icons without deleting saved assignments.
+
+### Modifier effects
+
+The [README showcase](../README.md#combat-modifiers) and in-game Compendium describe all 40 effects.
 
 **Homing** uses `homing: 5, 0.5` under `modifiers`. The first number is the Special group roll weight. The second is the probability of strong tracking on the first volley of each attack, from 0 to 1. Omitting it inherits the parent setting or defaults to 0.5. Use 0 for weak tracking on every shot or 1 for a strong first volley on every attack.
 
@@ -280,7 +327,15 @@ Exposed scatters orange embers from the chest. Weakened sheds grey ash near the 
 
 ### Modifier rules and upgrades
 
-A fresh install puts all three base modifier tables in `modifier.yml`. For natural spawns, an individual prefab takes priority over its group, the biome and Global. Regular bosses use Boss, group and prefab rules. Enforcer leaders first use ordinary rules with their applicable distance adjustment, then Enforcer, biome.enforcer, group.enforcer and prefab.enforcer. A nested biome is more specific than its parent. Minions use their ordinary creature rules.
+The [default `modifier.yml`](defaults/modifier.yml) contains three base tables. Read each row below from left to right. Later rules override only the values they supply. A creature group here is a named list of prefabs, separate from the four modifier groups used for [selection](#how-modifier-rolls-work).
+
+| Creature | Rules from lowest to highest priority |
+| --- | --- |
+| Ordinary creature or minion | `Global` → biome → creature group → prefab |
+| Regular boss | `Boss` → creature group → prefab |
+| Enforcer leader | Ordinary rules with distance scaling → `Enforcer` → `biome.enforcer` → `group.enforcer` → `prefab.enforcer` |
+
+A nested biome overrides its parent within that biome. Place `enforcer` inside the biome block. In this example, Troll Enforcers in the Black Forest use a Staggering weight of 30 and keep the inherited power of 0.6. Other Troll Enforcers use a weight of 15.
 
 ```yaml
 Troll:
@@ -293,7 +348,9 @@ Troll:
         staggering: 30  # Retains the 0.6 power.
 ```
 
-Set `modifiers: []` to clear lower layers at that scope. An empty map or omitted field inherits. Place `modifierDistanceScaling` on an ordinary target. Leader chance overrides are applied after distance scaling. Define groups locally in this file or use group names from `levels.yml` and its split files. If two level files use the same name for different members, declare the intended group in `modifier.yml`.
+Omit `modifiers` or use `modifiers: {}` to inherit all entries. Use `fire: 0` inside `modifiers` to disable just Fire, or `modifiers: []` to clear all inherited modifiers at that scope. Place `modifierDistanceScaling` on an ordinary target. Leader chance overrides apply after distance scaling.
+
+Define creature groups in this file or use group names from `levels.yml` and its split files. If two level files use the same name for different members, declare the intended group in `modifier.yml`.
 
 **Upgrading to modifier defaults v2.** When you first start a single-player world, host multiplayer or start a dedicated server, CreatureManager installs the 40-effect defaults into `modifier.yml`. It saves any existing file, including a customized, empty or comment-only file, as `modifier.v1.<UTC timestamp>.yml.bak` in the same folder. The BepInEx log shows the backup path. Previously disabled effects can roll again. Copy the desired weights, power values and exclusions from the backup into the active file. Joining another server uses that server's rules.
 
@@ -303,7 +360,9 @@ The loader skips `modifiers` and `modifierDistanceScaling` in all active level f
 
 ### Tuple Syntax
 
-Every modifier tuple requires `chance` first. Later values form an optional trailing suffix: stop after the last value you want to override. Omitted values inherit through the normal rule chain and otherwise use runtime defaults. Explicit `0` is a supplied value subject to normal field validation, while empty interior slots such as `10, , 5` are invalid.
+The first number, `chance` (0–100), controls [whether a creature gets the modifier](#how-modifier-rolls-work). Each inline comment lists the remaining fields in order. Stop after the last value you want to change. Omitted trailing values inherit from less specific rules or fall back to built-in defaults. An explicit `0` supplies a value subject to that field's limits. Empty interior slots such as `10, , 5` are invalid.
+
+For example, in `disorienting: 5, 0.5, 2`, the creature rolls with weight 5. Once it has Disorienting, each eligible damaging hit has a separate 50% chance (`procChance = 0.5`) to reverse movement for 2 seconds. Another successful hit refreshes the duration.
 
 ### Reflection
 
@@ -424,7 +483,7 @@ Find source textures in `textures.reference.txt`, or place your own PNG directly
 | `cm:reference projectile` | Regenerate `projectile.reference.yml`. |
 | `cm:reference texture` | Regenerate the texture list. |
 | `cm:reference levelvisual` | Generate the vanilla level visual reference. |
-| `cm:full creature` | Generate the full creature scaffold. |
+| `cm:full creature` | Export the current creature scaffold, including active overrides. |
 | `cm:spawn <prefab> [modifiers] [level]` | Spawn a test creature with up to eight distinct forced modifiers and an optional exact level. |
 | `cm:karma` | Show the current outdoor or dungeon neighborhood Karma. |
 | `cm:karma <value>` | Set the current outdoor or dungeon neighborhood Karma to a non-negative value. |

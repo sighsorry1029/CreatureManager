@@ -11,29 +11,30 @@ internal static class CreatureReferenceWriter
 {
     private const string MainTextureProperty = "_MainTex";
 
-    internal static string BuildReferenceYaml()
+    internal static string BuildReferenceYaml(List<GameObject> creatures, CreaturePrefabRegistry.AttackUsage usage)
     {
         return BuildSectionedPrefabYaml(
-            CreaturePrefabRegistry.GetCreaturePrefabs(),
+            creatures,
             "compact creature reference",
-            AppendReferenceEntry);
+            (builder, prefab) => AppendReferenceEntry(builder, prefab, usage));
     }
 
     internal static string BuildFullScaffoldYaml()
     {
-        HashSet<string> attackAnimationNames = GetKnownAttackAnimationNames();
+        List<GameObject> creatures = CreaturePrefabRegistry.GetCreaturePrefabs();
+        HashSet<string> attackAnimationNames = GetKnownAttackAnimationNames(creatures);
         return BuildSectionedPrefabYaml(
-            CreaturePrefabRegistry.GetCreaturePrefabs(),
+            creatures,
             "full creature scaffold",
             (builder, prefab) => AppendFullScaffoldEntry(builder, prefab, attackAnimationNames));
     }
 
-    internal static string BuildAttackReferenceYaml(List<GameObject> attacks)
+    internal static string BuildAttackReferenceYaml(List<GameObject> attacks, CreaturePrefabRegistry.AttackUsage usage)
     {
         return BuildSectionedPrefabYaml(
             attacks,
             "compact attack reference",
-            AppendAttackReferenceEntry);
+            (builder, prefab) => AppendAttackReferenceEntry(builder, prefab, usage));
     }
 
     internal static string BuildAiReferenceYaml()
@@ -576,9 +577,9 @@ internal static class CreatureReferenceWriter
             .ToList();
     }
 
-    private static HashSet<string> GetKnownAttackAnimationNames()
+    private static HashSet<string> GetKnownAttackAnimationNames(List<GameObject> creatures)
     {
-        return CreaturePrefabRegistry.GetAttackPrefabs()
+        return CreaturePrefabRegistry.GetAttackPrefabs(creatures)
             .Select(GetAttackAnimation)
             .Where(animation => !string.IsNullOrWhiteSpace(animation))
             .Select(animation => animation!)
@@ -705,7 +706,7 @@ internal static class CreatureReferenceWriter
         return builder.ToString();
     }
 
-    private static void AppendReferenceEntry(StringBuilder builder, GameObject prefab)
+    private static void AppendReferenceEntry(StringBuilder builder, GameObject prefab, CreaturePrefabRegistry.AttackUsage usage)
     {
         Character character = prefab.GetComponent<Character>();
         AppendListEntry(builder, 0, "prefab", prefab.name);
@@ -719,6 +720,8 @@ internal static class CreatureReferenceWriter
 
         AppendLine(builder, 2, $"health: {FormatFloat(character.m_health)}");
         AppendReferenceDamageModifiers(builder, character.m_damageModifiers, 2);
+        if (usage.AttacksFor(prefab.name) is { } attacks)
+            AppendLine(builder, 1, $"attackPrefabs: {FormatInlineList(attacks)}");
     }
 
     private static void AppendFullScaffoldEntry(StringBuilder builder, GameObject prefab, HashSet<string> attackAnimationNames)
@@ -749,13 +752,15 @@ internal static class CreatureReferenceWriter
         AppendLine(builder, 1, $"availableAttackAnimations: {FormatInlineList(GetAvailableAttackAnimations(prefab, attackAnimationNames))}");
     }
 
-    private static void AppendAttackReferenceEntry(StringBuilder builder, GameObject prefab)
+    private static void AppendAttackReferenceEntry(StringBuilder builder, GameObject prefab, CreaturePrefabRegistry.AttackUsage usage)
     {
         ItemDrop itemDrop = prefab.GetComponent<ItemDrop>();
         ItemDrop.ItemData.SharedData shared = itemDrop.m_itemData.m_shared;
         Attack attack = shared.m_attack;
 
         AppendListEntry(builder, 0, "prefab", prefab.name);
+        if (usage.SharedUsersOf(prefab.name) is { } users)
+            AppendLine(builder, 1, $"usedByCreatures: {FormatInlineList(users)}");
         AppendAttackDamage(builder, 1, shared);
         AppendLine(builder, 1, $"attack: {FormatInlineList(new[] { attack.m_attackType.ToString(), attack.m_attackAnimation })}");
         if (shared.m_attackStatusEffect != null)
@@ -1311,6 +1316,8 @@ internal static class CreatureReferenceWriter
         else if (artifactKind.IndexOf("attack", StringComparison.OrdinalIgnoreCase) >= 0)
         {
             builder.AppendLine("# Copy entries into attacks.yml or attacks_*.yml before editing.");
+            builder.AppendLine("# usedByCreatures appears only when two or more creature prefabs share this attack. It has no effect in attacks.yml.");
+            builder.AppendLine("# These links and values reflect loaded prefabs before CreatureManager YAML overrides.");
             builder.AppendLine("# See attacks.yml for schema notes.");
         }
         else if (artifactKind.IndexOf("level visual", StringComparison.OrdinalIgnoreCase) >= 0)
@@ -1328,6 +1335,11 @@ internal static class CreatureReferenceWriter
             if (artifactKind.IndexOf("full", StringComparison.OrdinalIgnoreCase) >= 0)
             {
                 builder.AppendLine("# A randomArmor list is emitted as randomHair only when every entry is a confirmed attachable hair item.");
+            }
+            else
+            {
+                builder.AppendLine("# attackPrefabs lists possible attacks across loadouts before CreatureManager YAML overrides.");
+                builder.AppendLine("# Look up these names in attacks.reference.yml. Editing attackPrefabs does not change a creature's attacks.");
             }
             builder.AppendLine("# See creatures.yml for schema notes.");
             builder.AppendLine("# Configure attack prefab details in attacks.yml.");

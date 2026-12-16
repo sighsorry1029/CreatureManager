@@ -16,6 +16,7 @@ internal sealed class CreatureDefinition
     public float? Scale { get; set; }
     public List<string>? Textures { get; set; }
     public AppearanceDefinition? Appearance { get; set; }
+    public List<string>? AttackPrefabs { get; set; }
     public List<string>? AvailableAttackAnimations { get; set; }
 
     internal bool IsEnabled => Enabled != false;
@@ -64,6 +65,7 @@ internal sealed class AttackDefinition
     public string? Prefab { get; set; }
     public bool? Enabled { get; set; }
     public string? ClonedFrom { get; set; }
+    public List<string>? UsedByCreatures { get; set; }
     public AttackDamageDefinition? Damage { get; set; }
     public List<string>? Attack { get; set; }
     public List<string>? StatusEffect { get; set; }

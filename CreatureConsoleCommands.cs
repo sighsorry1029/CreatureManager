@@ -281,27 +281,13 @@ internal static class CreatureConsoleCommands
 
     private static void WriteReference(Terminal.ConsoleEventArgs args)
     {
-        CreatureAssetOwnerCatalog.RefreshMappings();
         string scope = GetScope(args);
         if (!IsKnownScope(scope, args, "cm:reference"))
         {
             return;
         }
 
-        string path;
-        string error;
-        bool wrote = scope switch
-        {
-            "ai" => CreatureDomainManager.TryWriteAiReferenceConfigurationFile(out path, out error),
-            "attack" => CreatureDomainManager.TryWriteAttackReferenceConfigurationFile(out path, out error),
-            "loadout" => CreatureDomainManager.TryWriteCreatureLoadoutReferenceConfigurationFile(out path, out error),
-            "projectile" => CreatureDomainManager.TryWriteProjectileReferenceConfigurationFile(out path, out error),
-            "texture" => CreatureDomainManager.TryWriteTextureReferenceConfigurationFile(out path, out error),
-            "levelvisual" => CreatureDomainManager.TryWriteLevelVisualReferenceConfigurationFile(out path, out error),
-            _ => CreatureDomainManager.TryWriteReferenceConfigurationFile(out path, out error)
-        };
-
-        if (wrote)
+        if (CreatureDomainManager.TryWriteReferenceConfigurationFile(scope, out string path, out string error))
         {
             args.Context?.AddString($"Wrote {scope} reference to {path}");
         }

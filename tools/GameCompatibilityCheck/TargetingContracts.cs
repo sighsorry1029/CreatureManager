@@ -31,7 +31,7 @@ internal static class TargetingContracts
     private static readonly HashSet<Player> Ghost = new(new IdentityComparer<Player>()), DebugFly = new(new IdentityComparer<Player>());
     private static ConfigEntryBase Mode = null!;
     private static ConfigEntry<string> AdditionalPrefabs = null!;
-    private static ConfigEntry<float> Interval = null!, HoldDuration = null!, DistantMultiplier = null!;
+    private static ConfigEntry<float> Interval = null!, DistantMultiplier = null!;
     private static ConfigEntry<int> Chance = null!;
     private static Character? Current;
     private static Player? Local;
@@ -45,7 +45,7 @@ internal static class TargetingContracts
     {
         Targeting = plugin.GetType("CreatureManager.CreatureTargeting", true)!;
         Type entry = plugin.GetType("CreatureManager.CreatureManagerPlugin", true)!;
-        string[] names = { "PlayerTargetSwitching", "PlayerTargetSwitchInterval", "PlayerTargetSwitchChance", "PlayerTargetHoldDuration", "DistantTargetSwitchChanceMultiplier", "AdditionalTargetSwitchingPrefabs" };
+        string[] names = { "PlayerTargetSwitching", "PlayerTargetSwitchInterval", "PlayerTargetSwitchChance", "DistantTargetSwitchChanceMultiplier", "AdditionalTargetSwitchingPrefabs" };
         FieldInfo[] fields = names.Select(n => entry.GetField(n, All)!).ToArray();
         object?[] previous = fields.Select(f => f.GetValue(null)).ToArray();
         FieldInfo statesField = Targeting.GetField("States", All)!;
@@ -58,10 +58,9 @@ internal static class TargetingContracts
             new object[] { "AI", "Mode", Enum.Parse(toggle, "On"), new ConfigDescription("") })!;
         Interval = config.Bind("AI", "Interval", 10f);
         Chance = config.Bind("AI", "Chance", 100);
-        HoldDuration = config.Bind("AI", "Hold duration", 5f);
-        DistantMultiplier = config.Bind("AI", "Distant multiplier", 1f);
+        DistantMultiplier = config.Bind("AI", "Distant multiplier", 2f);
         AdditionalPrefabs = config.Bind("AI", "Prefabs", "");
-        object[] entries = { Mode, Interval, Chance, HoldDuration, DistantMultiplier, AdditionalPrefabs };
+        object[] entries = { Mode, Interval, Chance, DistantMultiplier, AdditionalPrefabs };
         EventHandler resetHandler = (EventHandler)Delegate.CreateDelegate(typeof(EventHandler), entry.GetMethod("ResetTargetingConfiguration", All)!);
         EventHandler listHandler = (EventHandler)Delegate.CreateDelegate(typeof(EventHandler), entry.GetMethod("ReloadTargetSwitchingPrefabs", All)!);
         EventHandler Handler(object setting) => ReferenceEquals(setting, AdditionalPrefabs) ? listHandler : resetHandler;
@@ -77,7 +76,7 @@ internal static class TargetingContracts
             CheckCandidates();
             CheckDistantSwitch();
             CheckHoldingAndLifetime();
-            CheckHoldDuration();
+            CheckAttackRelease(plugin);
             CheckIntegration(plugin);
         }
         finally
@@ -87,7 +86,7 @@ internal static class TargetingContracts
             foreach (object setting in entries) setting.GetType().GetEvent("SettingChanged")!.RemoveEventHandler(setting, Handler(setting));
             for (int i = 0; i < fields.Length; i++) fields[i].SetValue(null, previous[i]);
         }
-        System.Console.WriteLine($"AI targeting contracts: {Checks} checks passed. Default-off policy, restricted boss/Enforcer/prefab scope, combat/owner gates, chance bands, hold cancellation, ownership revisions, live settings and teardown. Unity boundaries substituted; no game session.");
+        System.Console.WriteLine($"AI targeting contracts: {Checks} checks passed. Scope, chance bands, attack start, 15-second timeout, cooldown after release, ownership revisions, live settings and teardown. Unity boundaries substituted; no game session.");
     }
 
     private static void CheckGates()
@@ -257,10 +256,16 @@ internal static class TargetingContracts
 
     private static void CheckHoldingAndLifetime()
     {
-        Hold(); Now = 14;
-        Require(ReferenceEquals(Select(), A) && Enumerations == 1 && Rolls == 0, "holds selected player without resampling");
-        Now = 16;
-        Require(ReferenceEquals(Select(), Animal), "returns vanilla result at first search after hold expires");
+        Hold(); Players.Add(B); Now = 24.99f;
+        Require(ReferenceEquals(Select(), A) && Enumerations == 1 && Rolls == 0, "hold outlasts the switch interval without resampling");
+        int senses = Senses, paths = Paths;
+        Now = 25;
+        Require(ReferenceEquals(Select(), Animal) && Senses == senses && Paths == paths && Enumerations == 1,
+            "exactly 15 seconds releases to vanilla without a fresh attempt");
+        Now = 34.99f;
+        Require(ReferenceEquals(Select(), Animal) && Enumerations == 1, "full cooldown after timeout");
+        Now = 35;
+        Require(ReferenceEquals(Select(), B) && Enumerations == 2, "switch eligible after timeout plus interval");
         foreach (string reason in new[] { "lost target", "replaced target", "dead", "friendly", "unseen", "path", "tamed", "owner", "round trip", "new zdo" })
         {
             Hold(); Now = 12;
@@ -279,13 +284,12 @@ internal static class TargetingContracts
             }
             Require(ReferenceEquals(Select(), Animal), "hold canceled: " + reason);
         }
-        foreach (string change in new[] { "off", "chance", "interval", "hold", "distant" })
+        foreach (string change in new[] { "off", "chance", "interval", "distant" })
         {
             Hold();
             if (change == "off") Mode.SetSerializedValue("Off");
             if (change == "chance") Chance.Value = 25;
             if (change == "interval") Interval.Value = 20;
-            if (change == "hold") HoldDuration.Value = 8;
             if (change == "distant") DistantMultiplier.Value = 2;
             Require(States.Count == 0, "live setting clears state: " + change);
             Now = 12; Require(ReferenceEquals(Select(), Animal), "live setting releases hold: " + change);
@@ -294,40 +298,46 @@ internal static class TargetingContracts
         Hold(); Call("ResetRuntimeState"); Require(States.Count == 0, "world/plugin cleanup removes state");
     }
 
-    private static void CheckHoldDuration()
+    private static void CheckAttackRelease(Assembly plugin)
     {
-        foreach (float duration in new[] { 0f, 2.5f, 8f, 10f, 30f })
+        Type patch = plugin.GetType("CreatureManager.CreatureManagerMonsterAIAttackPatch", true)!;
+        var targets = (IEnumerable<MethodBase>)patch.GetMethod("TargetMethods", All)!.Invoke(null, null)!;
+        MethodInfo attack = AccessTools.DeclaredMethod(typeof(MonsterAI), "DoAttack", new[] { typeof(Character), typeof(bool) });
+        Require(targets.Single() == attack && attack.IsPrivate && attack.ReturnType == typeof(bool),
+            "attack hook resolves the original MonsterAI.DoAttack overload");
+        MethodInfo postfix = Copy(patch.GetMethod("Postfix", All)!);
+        void Attack(Character? target, bool success = true, bool friend = false, bool ran = true) =>
+            postfix.Invoke(null, new object?[] { Creature, View, target, friend, success, ran });
+
+        Hold(); Players.Add(B); Now = 12;
+        Attack(A, success: false); Attack(A, ran: false); Attack(A, friend: true);
+        Attack(B); Attack(Animal); Attack(null);
+        Owner = false; Attack(A); Owner = true;
+        Zdo.OwnerRevision++; Attack(A); Zdo.OwnerRevision--;
+        Require(ReferenceEquals(Select(), A), "failed, skipped, friendly, unrelated or non-owner attacks cannot end the hold");
+
+        Now = 13; Attack(A);
+        Require(ReferenceEquals(Select(A), A) && ReferenceEquals(Select(), Animal), "attack start releases to vanilla even without a hit");
+        Now = 21; Attack(A);
+        Require(ReferenceEquals(Select(), Animal) && Enumerations == 1, "initial switch time no longer determines the cooldown");
+        Now = 23;
+        Require(ReferenceEquals(Select(), B) && Enumerations == 2, "follow-up attacks do not restart the cooldown");
+
+        Hold(); Players.Add(B); Now = 22; Unseen.Add(A);
+        Require(ReferenceEquals(Select(), Animal) && Enumerations == 1, "losing a held player cannot cause an immediate switch");
+        Now = 31.99f;
+        Require(ReferenceEquals(Select(), Animal) && Enumerations == 1, "early cancellation also starts the full cooldown");
+        Now = 32;
+        Require(ReferenceEquals(Select(), B), "switching resumes after early cancellation plus interval");
+
+        foreach (bool lateAttack in new[] { false, true })
         {
-            Reset(); Interval.Value = 120; HoldDuration.Value = duration;
-            Select(); Now = 120; Current = Select();
-            Require(ReferenceEquals(Current, A), "initial switch with hold duration " + duration);
-            if (duration > 0)
-            {
-                Now = 120 + duration - 0.25f;
-                Require(ReferenceEquals(Select(), A), "retain target before configured deadline: " + duration);
-            }
-            int senses = Senses, paths = Paths;
-            Now = 120 + Math.Max(2f, duration);
-            Require(ReferenceEquals(Select(), Animal) && Senses == senses && Paths == paths && Enumerations == 1,
-                "expired/zero hold returns vanilla result without extra sensing/path work: " + duration);
+            Hold(); Players.Add(B); Now = 27;
+            if (lateAttack) Attack(A);
+            Require(ReferenceEquals(Select(), Animal), "late search honors the timeout");
+            Now = 35;
+            Require(ReferenceEquals(Select(), B), "late search or attack does not extend the deadline");
         }
-
-        Reset(); HoldDuration.Value = 20; Select(); Now = 10; Current = Select(); Players.Add(B);
-        Now = 20;
-        Require(ReferenceEquals(Select(), A) && Enumerations == 1, "long hold defers a due switching attempt");
-        Now = 30;
-        Require(ReferenceEquals(Select(), B) && Enumerations == 2, "deferred attempt can run as the hold expires");
-
-        Reset(); Interval.Value = 2; HoldDuration.Value = 0; Select(); Now = 2; Current = Select(); Players.Add(B);
-        Now = 4;
-        Require(ReferenceEquals(Select(), B) && Enumerations == 2, "zero hold still permits a new attempt when its interval is due");
-
-        Hold(); HoldDuration.Value = 0; Now = 12;
-        Require(States.Count == 0 && ReferenceEquals(Select(), Animal), "live zero duration clears the hold and starts a fresh interval");
-        Now = 20;
-        Require(ReferenceEquals(Select(), Animal) && Enumerations == 1, "live duration change cancels the old attempt deadline");
-        Now = 22; Players.Add(B);
-        Require(ReferenceEquals(Select(), B) && Enumerations == 2, "new attempt runs after the restarted interval");
     }
 
     private static void CheckIntegration(Assembly plugin)
@@ -358,7 +368,7 @@ internal static class TargetingContracts
         var entry = module.GetType("CreatureManager.CreatureManagerPlugin");
         int Handlers(string name, string handler) => entry.Methods.Single(m => m.Name == name).Body.Instructions.Count(i =>
             i.Operand is MethodReference m && m.Name == handler);
-        Require(Handlers("Awake", "ResetTargetingConfiguration") == 5 && Handlers("UnsubscribeConfigHandlers", "ResetTargetingConfiguration") == 5 &&
+        Require(Handlers("Awake", "ResetTargetingConfiguration") == 4 && Handlers("UnsubscribeConfigHandlers", "ResetTargetingConfiguration") == 4 &&
             Handlers("Awake", "ReloadTargetSwitchingPrefabs") == 1 && Handlers("UnsubscribeConfigHandlers", "ReloadTargetSwitchingPrefabs") == 1 &&
             Calls("CreatureManagerPlugin", "Awake", "SetAdditionalPrefabs"), "initial list loaded and all config handlers paired");
     }
@@ -371,7 +381,7 @@ internal static class TargetingContracts
 
     private static void Reset()
     {
-        Mode.SetSerializedValue("On"); Interval.Value = 10; Chance.Value = 100; HoldDuration.Value = 5; DistantMultiplier.Value = 1;
+        Mode.SetSerializedValue("On"); Interval.Value = 10; Chance.Value = 100; DistantMultiplier.Value = 1;
         Positions.Clear();
         Call("ResetRuntimeState");
         Current = Animal; Now = Roll = 0; Pick = 0; OwnerId = 41;

@@ -1,5 +1,6 @@
 # CreatureManager attack configuration.
 # Copy entries from attacks.reference.yml and use the schema below for optional fields.
+# usedByCreatures identifies attacks shared by two or more creature prefabs. This field is informational only.
 # Loaded files: attacks.yml, attacks.yaml, attacks_*.yml, attacks_*.yaml.
 # Hot reload updates attack item templates used by later creature instances; loaded creatures keep their equipped attack data.
 # Omitted fields keep the current attack prefab value. The schema below is commented out and safe to leave in the file.

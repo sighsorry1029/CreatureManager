@@ -1,5 +1,6 @@
 # CreatureManager creature configuration.
 # Copy entries from creatures.reference.yml, or run cm:full creature to generate creatures.full.yml for exhaustive field examples.
+# attackPrefabs is a lookup list for attacks.reference.yml. Change the humanoid loadout to assign attacks.
 # Loaded files: creatures.yml, creatures.yaml, creatures_*.yml, creatures_*.yaml.
 # Hot reload updates templates used by later creature instances; already loaded creature GameObjects are not rebuilt.
 # A persistent creature instantiated again after zone unload uses the current template. Changing clonedFrom for an existing clone requires a restart.

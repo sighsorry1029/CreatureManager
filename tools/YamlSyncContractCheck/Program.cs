@@ -1043,6 +1043,27 @@ try
         !CreatureYaml.TryReadDefinitions<ProjectileDefinition>(unknownProjectileFieldYaml, "unknown projectile field contract", out _),
         "An unknown projectile field was accepted.");
 
+    const string copiedCreature = """
+        - prefab: Troll
+          attackPrefabs: [troll_log_swing_h, troll_log_swing_v]
+          humanoid:
+            defaultItems: [troll_punch]
+        """;
+    const string copiedAttack = """
+        - prefab: troll_log_swing_h
+          usedByCreatures: [Troll, Troll_sleeping]
+          damage: { blunt: 40 }
+        """;
+    Require(CreatureYaml.TryReadDefinitions<CreatureDefinition>(copiedCreature, "copied creature reference", out var creatureRefs) &&
+            creatureRefs.Single().Humanoid?.DefaultItems is ["troll_punch"],
+        "Copying attackPrefabs must leave the explicit loadout intact.");
+    Require(CreatureYaml.TryReadDefinitions<AttackDefinition>(copiedAttack, "copied attack reference", out var attackRefs) &&
+            attackRefs.Single().Damage?.Blunt == 40,
+        "Copying usedByCreatures must preserve the attack override.");
+    Require(!CreatureYaml.TryReadDefinitions<CreatureDefinition>(copiedCreature.Replace("attackPrefabs", "attackPrefab"), "misspelled creature metadata", out _) &&
+            !CreatureYaml.TryReadDefinitions<AttackDefinition>(copiedAttack.Replace("usedByCreatures", "usedByCreature"), "misspelled attack metadata", out _),
+        "Adding reference metadata must not relax unknown-key checks.");
+
     const string ignoredUsedByAttacksYaml = """
         - prefab: ignored_reference_metadata
           usedByAttacks: ['', '   ']

@@ -151,14 +151,6 @@ internal static class CreaturePrefabRegistry
             .ToList();
     }
 
-    internal static List<GameObject> GetAttackPrefabs()
-    {
-        return GetCreatureAttackItemsByName()
-            .Values
-            .OrderBy(prefab => prefab.name, StringComparer.OrdinalIgnoreCase)
-            .ToList();
-    }
-
     internal static List<GameObject> GetItemPrefabs()
     {
         IEnumerable<GameObject> prefabs = Enumerable.Empty<GameObject>();
@@ -462,66 +454,67 @@ internal static class CreaturePrefabRegistry
                prefab.GetComponent("TriggerSpawnAbility") != null;
     }
 
-    private static Dictionary<string, GameObject> GetCreatureAttackItemsByName()
+    // Built only for a single reference capture. Multiple slots or sets on one
+    // creature count as one user, even when the same attack is also used elsewhere.
+    internal sealed class AttackUsage
+    {
+        private readonly Dictionary<string, SortedSet<string>> byCreature = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, SortedSet<string>> byAttack = new(StringComparer.OrdinalIgnoreCase);
+
+        internal void Add(string creature, string attack)
+        {
+            if (!byCreature.TryGetValue(creature, out var attacks))
+                byCreature[creature] = attacks = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (!attacks.Add(attack)) return;
+
+            if (!byAttack.TryGetValue(attack, out var users))
+                byAttack[attack] = users = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+            users.Add(creature);
+        }
+
+        internal IEnumerable<string>? AttacksFor(string creature) =>
+            byCreature.TryGetValue(creature, out var attacks) ? attacks : null;
+
+        internal IEnumerable<string>? SharedUsersOf(string attack) =>
+            byAttack.TryGetValue(attack, out var users) && users.Count >= 2 ? users : null;
+    }
+
+    internal static List<GameObject> GetAttackPrefabs(List<GameObject> creatures, AttackUsage? usage = null)
     {
         Dictionary<string, GameObject> itemsByName = new(StringComparer.OrdinalIgnoreCase);
-        foreach (GameObject creaturePrefab in GetCreaturePrefabs())
+        foreach (GameObject creaturePrefab in creatures)
         {
             Humanoid humanoid = creaturePrefab.GetComponent<Humanoid>();
-            if (humanoid == null)
+            if (humanoid == null) continue;
+            string creatureName = creaturePrefab.name;
+
+            void AddItem(GameObject? item)
             {
-                continue;
+                if (item == null || IsClonedPrefab(item)) return;
+                string name = item.name;
+                if (string.IsNullOrWhiteSpace(name) || !IsAttackItem(item)) return;
+                if (itemsByName.TryGetValue(name, out GameObject canonical))
+                    name = canonical.name;
+                else
+                    itemsByName.Add(name, item);
+                usage?.Add(creatureName, name);
             }
 
-            AddAttackItems(itemsByName, humanoid.m_defaultItems);
-            AddAttackItems(itemsByName, humanoid.m_randomWeapon);
+            void AddItems(GameObject[]? items)
+            {
+                if (items == null) return;
+                foreach (GameObject item in items) AddItem(item);
+            }
+
+            AddItems(humanoid.m_defaultItems);
+            AddItems(humanoid.m_randomWeapon);
             if (humanoid.m_randomItems != null)
-            {
-                foreach (Humanoid.RandomItem randomItem in humanoid.m_randomItems)
-                {
-                    AddAttackItem(itemsByName, randomItem?.m_prefab);
-                }
-            }
-
+                foreach (Humanoid.RandomItem item in humanoid.m_randomItems) AddItem(item?.m_prefab);
             if (humanoid.m_randomSets != null)
-            {
-                foreach (Humanoid.ItemSet set in humanoid.m_randomSets)
-                {
-                    AddAttackItems(itemsByName, set?.m_items);
-                }
-            }
+                foreach (Humanoid.ItemSet set in humanoid.m_randomSets) AddItems(set?.m_items);
         }
 
-        return itemsByName;
-    }
-
-    private static void AddAttackItems(
-        Dictionary<string, GameObject> itemsByName,
-        IEnumerable<GameObject>? items)
-    {
-        if (items == null)
-        {
-            return;
-        }
-
-        foreach (GameObject item in items)
-        {
-            AddAttackItem(itemsByName, item);
-        }
-    }
-
-    private static void AddAttackItem(Dictionary<string, GameObject> itemsByName, GameObject? item)
-    {
-        if (item == null ||
-            IsClonedPrefab(item) ||
-            string.IsNullOrWhiteSpace(item.name) ||
-            !IsAttackItem(item) ||
-            itemsByName.ContainsKey(item.name))
-        {
-            return;
-        }
-
-        itemsByName.Add(item.name, item);
+        return itemsByName.Values.OrderBy(prefab => prefab.name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     private static bool RegisterWithZNetScene(ZNetScene? scene, GameObject prefab)

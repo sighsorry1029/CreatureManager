@@ -21,7 +21,7 @@ namespace CreatureManager;
 public class CreatureManagerPlugin : BaseUnityPlugin
 {
     internal const string ModName = "CreatureManager";
-    internal const string ModVersion = "1.4.1";
+    internal const string ModVersion = "1.4.2";
     internal const string Author = "sighsorry";
     private const string LootSection = "5 - Loot";
     private const string AiSection = "6 - AI";
@@ -164,12 +164,11 @@ public class CreatureManagerPlugin : BaseUnityPlugin
             LootSystem = config(LootSection, "Character Loot System", CharacterLootSystem.CalculateChance, Ordered("CalculateChance keeps the base drop chance and scales successful amounts linearly by stars for non-trophy items with levelMultiplier enabled. Chance-only levelMultiplierNotAmount drops retain the game's chance scaling and unscaled amount. Vanilla preserves existing scaling. One-per-player rewards and explicit Enforcer bonus loot are unchanged. Independent of Enable Level System. Automatically inactive while DropNSpawn is loaded. Can work with Drop That; entries with ScaleByLevel=false are excluded.", 100));
             AdditionalLootChancePerStarCreature = config(LootSection, "Chance For Additional Loot Per Star For Creatures", 50, Ordered("Additional amount percentage per star in CalculateChance mode for non-boss creatures. Expected amount = base amount * (1 + stars * percent / 100); the fractional remainder is rounded up with that probability. Zero removes star scaling for eligible drops. Inactive while DropNSpawn is loaded.", 90, new AcceptableValueRange<int>(0, 100)));
             AdditionalLootChancePerStarBoss = config(LootSection, "Chance For Additional Loot Per Star For Bosses", 50, Ordered("Additional amount percentage per star in CalculateChance mode for characters identified as bosses by the game. Uses the same fractional rounding as creatures. Does not scale one-per-player rewards, trophies, or explicit Enforcer bonus loot. Inactive while DropNSpawn is loaded.", 80, new AcceptableValueRange<int>(0, 100)));
-            PlayerTargetSwitching = config(AiSection, "Player Target Switching", TargetSwitchMode.Off, Ordered("On allows all eligible creatures to switch targets. BossesEnforcersAndPrefabs limits switching to bosses, CM Enforcers and the prefabs in Additional Target Switching Prefabs. An alerted, untamed MonsterAI may switch to another sensed, hostile player on a normal target-search tick. One player is sufficient when an animal is the current target. Ongoing attacks, normal pursuit abandonment and ability-specific targeting are preserved. FrozenKing phase 2 is excluded in all modes. Runs on the creature's network owner independently of levels and modifiers. Mode changes clear pending attempts and holds.", 100));
+            PlayerTargetSwitching = config(AiSection, "Player Target Switching", TargetSwitchMode.Off, Ordered("On allows all eligible creatures to switch targets. BossesEnforcersAndPrefabs limits switching to bosses, CM Enforcers and the prefabs in Additional Target Switching Prefabs. An alerted, untamed MonsterAI can switch to another sensed hostile player, even a lone player behind an animal. It prioritizes that player until it starts an attack against them or 15 seconds pass. A miss still counts. Losing the target or path can end this early. Normal targeting then resumes without interrupting attacks. Ability-specific targeting is preserved. FrozenKing phase 2 is excluded. Runs on the creature's network owner independently of levels and modifiers. Changing modes clears pending attempts and holds.", 100));
             AdditionalTargetSwitchingPrefabs = config(AiSection, "Additional Target Switching Prefabs", "", Ordered("Additional creatures eligible in BossesEnforcersAndPrefabs mode. Enter exact, case-sensitive prefab names separated by commas, e.g. Troll, Gjall. Leave empty for bosses and CM Enforcers only. Enforcer minions qualify separately by boss status or listed prefab.", 95));
-            PlayerTargetSwitchInterval = config(AiSection, "Player Target Switch Interval (s)", 10f, Ordered("Minimum time between extra player-target attempts during combat. The first attempt waits this long; attempts run on the next normal target-search tick. Failed rolls, missing candidates and unreachable selections also consume the interval. Changing this value resets pending attempts.", 90, new AcceptableValueRange<float>(1f, 120f)));
+            PlayerTargetSwitchInterval = config(AiSection, "Player Target Switch Interval (s)", 10f, Ordered("Seconds to wait before the first switch attempt and after releasing a selected player. Failed rolls, missing candidates and unreachable selections also start this cooldown. Attempts run on the next normal target search. Changing this value clears holds and restarts the wait.", 90, new AcceptableValueRange<float>(1f, 120f)));
             PlayerTargetSwitchChance = config(AiSection, "Player Target Switch Chance (%)", 25, Ordered("Chance per extra target-selection attempt. A successful roll chooses randomly among other living, hostile players the creature can sense, then checks a path to that selection. 0 disables extra selection. Changing this value resets pending attempts.", 80, new AcceptableValueRange<int>(0, 100)));
-            DistantTargetSwitchChanceMultiplier = config(AiSection, "Distant Target Switch Chance Multiplier", 1f, Ordered("Multiplies Player Target Switch Chance up to 100%. The extra chance selects only players more than 8 m from the creature and farther away than its current target. At 25% and 2x, 25% selects from all eligible players and another 25% selects only from the farther players. Set to 1 for the base chance only.", 75, new AcceptableValueRange<float>(1f, 4f)));
-            PlayerTargetHoldDuration = config(AiSection, "Player Target Hold Duration (s)", 5f, Ordered("Seconds to retain a valid player chosen by Player Target Switching. Expiry is processed on the next normal target-search tick; ongoing attacks are not interrupted. 0 disables holding; switching attempts still follow the configured interval. Death, lost sensing, a blocked path or normal pursuit abandonment can end a hold early. No new switching attempt occurs during an active hold, even if the switch interval has elapsed. Changing this value clears active holds and restarts the attempt interval.", 70, new AcceptableValueRange<float>(0f, 30f)));
+            DistantTargetSwitchChanceMultiplier = config(AiSection, "Distant Target Switch Chance Multiplier", 2f, Ordered("Multiplies Player Target Switch Chance up to 100%. The extra chance selects only players more than 8 m from the creature and farther away than its current target. At 25% and 2x, 25% selects from all eligible players and another 25% selects only from the farther players. Set to 1 for the base chance only.", 75, new AcceptableValueRange<float>(1f, 4f)));
             DungeonEnforcerDiagnostics = config(DiagnosticsSection, DungeonDiagnosticsKey, Toggle.Off, Ordered("Local diagnostic logging for dungeon Enforcer placement. Enable on the server/host to report location, geometry/anchor fallback, placement and reservation outcomes every 30 seconds. Counts are grouped by reason with at most three bounded samples each. Does not change spawn rules or send diagnostics over the network.", 100, categoryOrder: -1), synchronizedSetting: false);
             _configHandlersSubscribed = true;
             PlayerTargetSwitching.SettingChanged += ResetTargetingConfiguration;
@@ -179,7 +178,6 @@ public class CreatureManagerPlugin : BaseUnityPlugin
             PlayerTargetSwitchInterval.SettingChanged += ResetTargetingConfiguration;
             PlayerTargetSwitchChance.SettingChanged += ResetTargetingConfiguration;
             DistantTargetSwitchChanceMultiplier.SettingChanged += ResetTargetingConfiguration;
-            PlayerTargetHoldDuration.SettingChanged += ResetTargetingConfiguration;
             KarmaMode.SettingChanged += CreatureKarmaManager.OnKarmaModeChanged;
             EnableLevelSystem.SettingChanged += ReloadLevelConfiguration;
             BiomeLevelPreset.SettingChanged += ReloadLevelConfiguration;
@@ -254,6 +252,7 @@ public class CreatureManagerPlugin : BaseUnityPlugin
             if (key.Section == "6 - Loot") Move(key, LootSection);
             else if (key.Section == "7 - AI") Move(key, AiSection);
         }
+        pending.Remove(new ConfigDefinition(AiSection, "Player Target Hold Duration (s)"));
         // Prefer the current diagnostics setting, then the most recent former section.
         Move(new ConfigDefinition("8 - Diagnostics", DungeonDiagnosticsKey), DiagnosticsSection);
         Move(new ConfigDefinition("3 - Karma", DungeonDiagnosticsKey), DiagnosticsSection);
@@ -368,7 +367,6 @@ public class CreatureManagerPlugin : BaseUnityPlugin
         if (PlayerTargetSwitchInterval != null) PlayerTargetSwitchInterval.SettingChanged -= ResetTargetingConfiguration;
         if (PlayerTargetSwitchChance != null) PlayerTargetSwitchChance.SettingChanged -= ResetTargetingConfiguration;
         if (DistantTargetSwitchChanceMultiplier != null) DistantTargetSwitchChanceMultiplier.SettingChanged -= ResetTargetingConfiguration;
-        if (PlayerTargetHoldDuration != null) PlayerTargetHoldDuration.SettingChanged -= ResetTargetingConfiguration;
         if (KarmaMode != null) KarmaMode.SettingChanged -= CreatureKarmaManager.OnKarmaModeChanged;
         if (EnableLevelSystem != null) EnableLevelSystem.SettingChanged -= ReloadLevelConfiguration;
         if (BiomeLevelPreset != null) BiomeLevelPreset.SettingChanged -= ReloadLevelConfiguration;
@@ -560,7 +558,6 @@ public class CreatureManagerPlugin : BaseUnityPlugin
     internal static ConfigEntry<float> PlayerTargetSwitchInterval = null!;
     internal static ConfigEntry<int> PlayerTargetSwitchChance = null!;
     internal static ConfigEntry<float> DistantTargetSwitchChanceMultiplier = null!;
-    internal static ConfigEntry<float> PlayerTargetHoldDuration = null!;
 
     private sealed class AcceptableLevelSystemModes : AcceptableValueBase
     {

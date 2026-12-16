@@ -45,6 +45,8 @@ internal static class DefaultYamlDocs
         }
 
         CheckModifierFileCreation(plugin, generated["modifier.yml"]);
+        CheckAttackReferences(plugin);
+        CheckReferenceCommands(plugin);
         if (write) Directory.CreateDirectory(directory);
         foreach (var file in generated)
         {
@@ -58,6 +60,103 @@ internal static class DefaultYamlDocs
     }
 
     private static string Normalize(string yaml) => yaml.Replace("\r\n", "\n");
+
+    private static void CheckAttackReferences(Assembly plugin)
+    {
+        const BindingFlags instance = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+        Type type = plugin.GetType("CreatureManager.CreaturePrefabRegistry+AttackUsage", true)!;
+        object usage = Activator.CreateInstance(type, true)!;
+        void Add(string creature, string attack) =>
+            type.GetMethod("Add", instance)!.Invoke(usage, new object[] { creature, attack });
+        string? List(string method, string key)
+        {
+            object? names = type.GetMethod(method, instance)!.Invoke(usage, new object[] { key });
+            return names == null ? null : (string)plugin.GetType("CreatureManager.CreatureReferenceWriter", true)!
+                .GetMethod("FormatInlineList", Static)!.Invoke(null, new[] { names })!;
+        }
+
+        Add("Troll_sleeping", "swing");
+        Add("Troll_sleeping", "swing");
+        Add("TROLL_SLEEPING", "SWING");
+        if (List("SharedUsersOf", "swing") != null || List("AttacksFor", "Boar") != null)
+            throw new InvalidOperationException("Repeated slots or empty loadouts must not add reference links.");
+        Add("Troll", "swing");
+        Add("Troll", "hit:heavy");
+        if (List("SharedUsersOf", "swing") != "[Troll, Troll_sleeping]" ||
+            List("AttacksFor", "Troll") != "['hit:heavy', swing]")
+            throw new InvalidOperationException("Missing or misquoted creature/attack links.");
+        Add("Another", "swing");
+        if (List("SharedUsersOf", "swing") != "[Another, Troll, Troll_sleeping]")
+            throw new InvalidOperationException("Three or more shared users must remain visible.");
+
+        Type manager = plugin.GetType("CreatureManager.CreatureDomainManager", true)!;
+        Type snapshotType = manager.GetNestedType("DefinitionSnapshot", BindingFlags.NonPublic)!;
+        object snapshot = FormatterServices.GetUninitializedObject(snapshotType);
+        var metadata = new List<(object Entry, PropertyInfo Property)>();
+        foreach (var (field, property) in new[] { ("Creatures", "AttackPrefabs"), ("Attacks", "UsedByCreatures"), ("Projectiles", "UsedByAttacks") })
+        {
+            FieldInfo list = snapshotType.GetField(field, instance)!;
+            var definitions = (System.Collections.IList)Activator.CreateInstance(list.FieldType)!;
+            Type definition = list.FieldType.GetGenericArguments()[0];
+            object entry = Activator.CreateInstance(definition)!;
+            PropertyInfo link = definition.GetProperty(property)!;
+            link.SetValue(entry, new List<string> { "ref_only" });
+            metadata.Add((entry, link));
+            definitions.Add(entry);
+            list.SetValue(snapshot, definitions);
+        }
+        Copy(manager.GetMethod("StripReferenceMetadata", Static)!).Invoke(null, new[] { snapshot });
+        foreach (var (entry, property) in metadata)
+            if (property.GetValue(entry) != null)
+                throw new InvalidOperationException("Reference metadata survived stripping: " + property.Name);
+        System.Console.WriteLine("Creature attack links: distinct users, lookup direction, quoting and metadata removal passed.");
+    }
+
+    private static void CheckReferenceCommands(Assembly plugin)
+    {
+        Type manager = plugin.GetType("CreatureManager.CreatureDomainManager", true)!;
+        Type snapshotType = manager.GetNestedType("ReferenceFileSnapshot", BindingFlags.NonPublic)!;
+        string[] scopes = { "creature", "ai", "attack", "loadout", "projectile", "texture" };
+        object snapshot = snapshotType.GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic).Single()
+            .Invoke(scopes.Concat(new[] { "signature" }).ToArray());
+
+        // Supply the scene snapshot as a parameter and capture the output in memory.
+        // No game databases or live prefabs are available to rebuild from here.
+        using var command = new DynamicMethodDefinition(manager.GetMethod("TryWriteReferenceConfigurationFile", Static)!);
+        typeof(DynamicMethodDefinition).GetProperty(nameof(DynamicMethodDefinition.OriginalMethod))!.SetValue(command, null);
+        command.OwnerType = typeof(DefaultYamlDocs);
+        var input = new ParameterDefinition(command.Module.ImportReference(snapshotType));
+        command.Definition.Parameters.Add(input);
+        var instructions = command.Definition.Body.Instructions;
+        var load = instructions.Single(i => i.Operand is FieldReference { Name: "CapturedReferenceFiles" });
+        load.OpCode = Mono.Cecil.Cil.OpCodes.Ldarg;
+        load.Operand = input;
+        foreach (var op in instructions)
+        {
+            if (op.Operand is not MethodReference method || method.DeclaringType.FullName != manager.FullName) continue;
+            if (method.Name == "TryWriteGeneratedFile")
+                op.Operand = command.Module.ImportReference(typeof(DefaultYamlDocs).GetMethod(nameof(CaptureOutput), Static)!);
+            else if (method.Name.StartsWith("get_", StringComparison.Ordinal))
+                op.Operand = command.Module.ImportReference(Copy((MethodInfo)method.ResolveReflection()));
+        }
+        MethodInfo write = command.Generate();
+        foreach (string scope in scopes)
+        {
+            object?[] args = { scope, null, null, snapshot };
+            if (!(bool)write.Invoke(null, args)! || !Equals(args[2], scope))
+                throw new InvalidOperationException("Wrong pre-override output for " + scope);
+            args[3] = null;
+            if ((bool)write.Invoke(null, args)! || string.IsNullOrEmpty(args[2] as string))
+                throw new InvalidOperationException("Missing reference snapshot did not block " + scope);
+        }
+        System.Console.WriteLine("Manual reference snapshot: six original outputs and missing snapshot protection passed.");
+    }
+
+    private static bool CaptureOutput(string path, Func<string> content, string label, out string result)
+    {
+        result = content();
+        return true;
+    }
 
     private static void CheckModifierFileCreation(Assembly plugin, string freshTemplate)
     {
