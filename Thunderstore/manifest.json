@@ -1,6 +1,6 @@
 {
   "name": "CreatureManager",
-  "version_number": "1.4.3",
+  "version_number": "1.4.4",
   "website_url": "https://discord.gg/jkcJCq2sK5",
   "description": "Choose from 40 combat modifiers, with up to 8 per creature. Set stars and stats by biome, customize loot, clone creatures with new attacks, AI and textures, and let rising Karma summon Enforcers and their minions in dungeons and the open world.",
   "dependencies": [

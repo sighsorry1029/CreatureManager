@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.4
+
+- Fixed a conflict with ImpactfulSkills that disabled level and Swift bonuses to creature swimming speed, acceleration and turning. CreatureManager now applies the speed multiplier once to the result of the swimming skill calculation. Player bonuses are unchanged.
+
+Update the server and all clients together. No configuration changes are needed.
+
 ## 1.4.3
 
 **Update the server and all clients together.** If you set modifier bonuses above `1`, review them before playing. Values previously capped at 100% can now have a stronger effect. Default modifier values are unchanged.

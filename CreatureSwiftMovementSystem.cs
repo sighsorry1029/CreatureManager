@@ -112,6 +112,7 @@ internal static class CreatureManagerSwiftMovementPatch
     }
 
     [HarmonyPriority(Priority.Last)]
+    [HarmonyAfter("MidnightsFX.ImpactfulSkills")]
     private static IEnumerable<CodeInstruction> Transpiler(
         IEnumerable<CodeInstruction> instructions,
         MethodBase __originalMethod)
@@ -122,22 +123,42 @@ internal static class CreatureManagerSwiftMovementPatch
         }
 
         List<CodeInstruction> original = instructions.ToList();
+        if (original.Any(code => code.Calls(ApplyMovementFactorMethod)))
+        {
+            return original;
+        }
+
         List<CodeInstruction> rewritten = new();
         HashSet<string> patchedFields = new(StringComparer.Ordinal);
-        foreach (CodeInstruction instruction in original)
+        for (int i = 0; i < original.Count; i++)
         {
+            CodeInstruction instruction = original[i];
             rewritten.Add(instruction);
-            if (instruction.opcode != OpCodes.Ldfld ||
-                instruction.operand is not FieldInfo field ||
-                field.DeclaringType != typeof(Character) ||
-                field.FieldType != typeof(float) ||
-                !expectedFields.Contains(field.Name))
+            string fieldName;
+            if (instruction.opcode == OpCodes.Ldfld && instruction.operand is FieldInfo field &&
+                field.DeclaringType == typeof(Character) && field.FieldType == typeof(float) &&
+                expectedFields.Contains(field.Name))
+            {
+                fieldName = field.Name;
+            }
+            else if (__originalMethod.Name == "UpdateSwimming" && IsImpactfulSwimSpeed(original, i))
+            {
+                fieldName = nameof(Character.m_swimSpeed);
+            }
+            else
             {
                 continue;
             }
 
+            // Acceleration has multiple vanilla reads, but swim speed has one source.
+            if (!patchedFields.Add(fieldName) && fieldName == nameof(Character.m_swimSpeed))
+            {
+                CreatureManagerPlugin.Log.LogWarning(
+                    "Ambiguous swim speed sources in Character.UpdateSwimming; skipping level and Swift swimming multipliers.");
+                return original;
+            }
+
             rewritten.Add(new CodeInstruction(OpCodes.Call, ApplyMovementFactorMethod));
-            patchedFields.Add(field.Name);
         }
 
         string[] missingFields = expectedFields
@@ -148,10 +169,40 @@ internal static class CreatureManagerSwiftMovementPatch
         {
             CreatureManagerPlugin.Log.LogWarning(
                 $"CreatureManager could not patch Character.{__originalMethod.Name}'s {missingField} read; " +
-                "that movement mode's level and Swift speed multipliers have been disabled for this game version.");
+                "that movement mode's level and Swift speed multipliers have been disabled.");
         }
 
         return missingFields.Length == 0 ? rewritten : original;
+    }
+
+    // ImpactfulSkills replaces the field read, not the multiplication by the attack movement factor.
+    // Scale its returned speed once, without touching the helper or mutating Character fields.
+    private static bool IsImpactfulSwimSpeed(List<CodeInstruction> code, int i)
+    {
+        if (code[i].opcode != OpCodes.Call || code[i].operand is not MethodInfo method ||
+            i == 0 || i + 3 >= code.Count || code[i - 1].opcode != OpCodes.Ldarg_0 ||
+            code[i + 1].opcode != OpCodes.Ldarg_0 || code[i + 3].opcode != OpCodes.Mul ||
+            code[i + 2].opcode != OpCodes.Callvirt ||
+            code[i + 2].operand is not MethodInfo { Name: "GetAttackSpeedFactorMovement" } factor ||
+            factor.DeclaringType != typeof(Character) ||
+            method.DeclaringType?.Assembly.GetName().Name != "ImpactfulSkills")
+        {
+            return false;
+        }
+
+        try
+        {
+            ParameterInfo[] parameters = method.GetParameters();
+            FieldInfo speed = AccessTools.DeclaredField(typeof(Character), nameof(Character.m_swimSpeed));
+            return method.IsStatic && method.ReturnType == typeof(float) &&
+                   parameters.Length == 1 && parameters[0].ParameterType == typeof(Character) &&
+                   PatchProcessor.GetOriginalInstructions(method).Any(c => c.LoadsField(speed));
+        }
+        catch (Exception ex)
+        {
+            CreatureManagerPlugin.Log.LogDebug($"Could not inspect ImpactfulSkills swim speed: {ex.Message}");
+            return false;
+        }
     }
 
     private static float ApplyMovementFactor(float value)

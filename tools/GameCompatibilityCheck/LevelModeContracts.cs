@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Reflection.Emit;
 using System.Runtime.Serialization;
 using BepInEx.Configuration;
 using HarmonyLib;
@@ -873,6 +874,7 @@ Enforcer: {modifiers: {reflection: '10, 0.1, 0.5, 0'}}";
     private static void CheckMovementScope(Assembly plugin)
     {
         Type movement = plugin.GetType("CreatureManager.CreatureManagerSwiftMovementPatch", true)!;
+        CheckSwimTranspiler(movement);
         MethodInfo prefix = Copy(movement.GetMethod("Prefix", Static)!);
         MethodInfo finalizer = movement.GetMethod("Finalizer", Static)!;
         MethodInfo apply = movement.GetMethod("ApplyMovementFactor", Static)!;
@@ -914,6 +916,61 @@ Enforcer: {modifiers: {reflection: '10, 0.1, 0.5, 0'}}";
             active.SetValue(null, saved);
             SwiftFactor = 1f;
         }
+    }
+
+    private static void CheckSwimTranspiler(Type movement)
+    {
+        MethodInfo target = typeof(Character).GetMethod("UpdateSwimming", Instance)!;
+        FieldInfo speed = typeof(Character).GetField(nameof(Character.m_swimSpeed), Instance)!;
+        MethodInfo patch = movement.GetMethod("Transpiler", Static)!;
+        MethodInfo factor = movement.GetMethod("ApplyMovementFactor", Static)!;
+        List<CodeInstruction> Input() => PatchProcessor.GetOriginalInstructions(target);
+        List<CodeInstruction> Apply(List<CodeInstruction> input) =>
+            ((IEnumerable<CodeInstruction>)patch.Invoke(null, new object[] { input, target })!).ToList();
+
+        var stock = Apply(Input());
+        int source = stock.FindIndex(c => c.LoadsField(speed));
+        int factors = stock.Count(c => c.Calls(factor));
+        Require(source >= 0 && stock[source + 1].Calls(factor) && factors >= 3,
+            "swim speed, acceleration and turn are scaled");
+        Require(Apply(stock).SequenceEqual(stock), "reapplying the movement transpiler does not stack factors");
+
+        string? path = Environment.GetEnvironmentVariable("CREATUREMANAGER_IMPACTFULSKILLS_DLL");
+        if (string.IsNullOrWhiteSpace(path)) return;
+        // Resolving ImpactfulSkills.ValConfig's field tokens also loads its Jotunn types.
+        string? jotunn = Environment.GetEnvironmentVariable("CREATUREMANAGER_JOTUNN_DLL");
+        if (!string.IsNullOrWhiteSpace(jotunn)) Assembly.LoadFrom(jotunn);
+        Assembly skills = Assembly.LoadFrom(path);
+        MethodInfo foreign = skills.GetType("ImpactfulSkills.patches.Swimming+SwimmingSpeedPatch", true)!
+            .GetMethod("Transpiler", Static)!;
+        List<CodeInstruction> Replace(List<CodeInstruction> input) =>
+            ((IEnumerable<CodeInstruction>)foreign.Invoke(null, new object[] { input })!).ToList();
+
+        foreach (var combined in new[] { Apply(Replace(Input())), Replace(Apply(Input())) })
+        {
+            Require(!combined.Any(c => c.LoadsField(speed)) && combined.Count(c => c.Calls(factor)) == factors &&
+                    combined[source].operand is MethodInfo getter && getter.DeclaringType?.Assembly == skills &&
+                    combined[source + 1].Calls(factor), "both patch orders scale the ImpactfulSkills result once");
+        }
+
+        var log = movement.Assembly.GetType("CreatureManager.CreatureManagerPlugin", true)!.GetProperty("Log", Static)!;
+        object? previous = log.GetValue(null);
+        using var fixture = new BepInEx.Logging.ManualLogSource("Expected swim speed mismatch");
+        int warnings = 0;
+        fixture.LogEvent += (_, e) => { if (e.Level == BepInEx.Logging.LogLevel.Warning) ++warnings; };
+        try
+        {
+            log.SetValue(null, fixture);
+            var changed = Replace(Input());
+            changed[source + 3] = new CodeInstruction(OpCodes.Add);
+            var ambiguous = Replace(Input());
+            ambiguous.AddRange(new[] { new CodeInstruction(OpCodes.Ldarg_0), new CodeInstruction(OpCodes.Ldfld, speed),
+                new CodeInstruction(OpCodes.Pop) });
+            Require(Apply(changed).SequenceEqual(changed) && Apply(ambiguous).SequenceEqual(ambiguous) && warnings == 2,
+                "changed or ambiguous swim speed leaves all incoming instructions intact");
+        }
+        finally { log.SetValue(null, previous); }
+        System.Console.WriteLine($"ImpactfulSkills {skills.GetName().Version}: both swim transpiler orders and mismatch guards passed.");
     }
 
     private static Character NewCharacter(int level)
